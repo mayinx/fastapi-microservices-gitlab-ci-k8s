@@ -1,0 +1,24 @@
+stages:
+  - smoke
+
+smoke_check:
+  stage: smoke
+  script:
+    - echo "=== basic context ==="
+    - whoami
+    - pwd
+    - git branch --show-current || true
+    - echo "=== repo tree ==="
+    - ls -la
+    - test -f docker-compose.yml
+    - test -d gateway
+    - test -d users
+    - test -d orders
+    - echo "=== tool versions ==="
+    - docker --version
+    - docker compose version
+    - python3 --version
+    - echo "=== compose validation ==="
+    - docker compose config > /tmp/compose-resolved.yml
+    - test -s /tmp/compose-resolved.yml
+    - echo "Smoke check passed."
