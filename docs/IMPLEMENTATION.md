@@ -64,32 +64,39 @@ Result: We have a clean baseline:
 
 ### Create gitlab ci fiel for initial smoke test
 
-# Purpose:
-# - verify that GitLab can create a pipeline for this project
-# - verify that the assigned runner actually picks up jobs
-# - verify that checkout worked and the expected repo structure exists
-# - verify that core local tools are available on the runner host
+
+> Info: A local shell runner was chosen for the exam workflow because the project needed direct access to locally installed tools and the existing Kubernetes-capable Ubuntu environment (whcih was all set upo in the previous excercises). An initial untagged pipeline ran on a GitLab-hosted shared runner instead, where Docker was unavailable. The fix was to assign the local project runner and target it explicitly via runner tags. GitLab notes that the shell executor runs jobs directly on the runner host and is less isolated, so this approach is best reserved for trusted projects on owned infrastructure
 
 ~~~yaml
 # Purpose:
-# - verify that GitLab can create a pipeline for this project
-# - verify that the assigned runner actually picks up jobs
-# - verify that checkout worked and the expected repo structure exists
-# - verify that core local tools are available on the runner host
+# - verify that GitLab can create and start a pipeline for this project
+# - force the job onto the local Ubuntu shell runner
+# - confirm that the expected repo checkout and structure are present
+# - confirm that required local tools (Docker, Docker Compose, Python) are available
+# - validate that docker-compose.yml parses successfully
 
 stages:
   - smoke
 
 smoke_check:
   stage: smoke
+
+  # Important:
+  # This tag must match the tag configured on the local project runner.
+  # Based on the current runner view, the tag is assumed to be "gitlab".
+  tags:
+    - gitlab
+
   script:
-    # Show basic execution context
+    # Show execution context so we can prove which environment ran the job
     - echo "=== basic context ==="
     - whoami
     - pwd
     - git branch --show-current || true
 
-    # Verify the expected exam repo structure is present
+    # Verify the expected repo structure is present
+    # - test -f = fail if the path is not a regular file
+    # - test -d = fail if the path is not a directory
     - echo "=== repo tree ==="
     - ls -la
     - test -f docker-compose.yml
@@ -97,16 +104,28 @@ smoke_check:
     - test -d users
     - test -d orders
 
-    # Verify key tools that we will need later
+    # Verify key tools needed for te3h next steps
     - echo "=== tool versions ==="
     - docker --version
     - docker compose version
     - python3 --version
 
-    # Validate that docker compose can parse the project file
+    # Validate that Docker Compose can parse the project file
+    # by writing the resolved config to a temporary file.
+    # - test -s = fail if the file is missing or empty
     - echo "=== compose validation ==="
     - docker compose config > /tmp/compose-resolved.yml
     - test -s /tmp/compose-resolved.yml
 
-    - echo "Smoke check passed."
+    - echo "Smoke check passed on local shell runner."
 ~~~
+
+
+# Sources
+
+### Ste 2 / Initial smoke test (`.gitlab-ci.yml`) 
+- [GitLab CI/CD YAML syntax reference](https://docs.gitlab.com/ci/yaml/)
+- [GitLab Runner - Shell executor](https://docs.gitlab.com/runner/executors/shell/)
+- [Bash Conditional Expressions](https://www.gnu.org/software/bash/manual/html_node/Bash-Conditional-Expressions.html)
+- [GNU Coreutils - `test` invocation - Check file types and compare values](https://www.gnu.org/software/coreutils/manual/html_node/test-invocation.html)
+- [Docker Docs - `docker compose config`](https://docs.docker.com/reference/cli/docker/compose/config/)
