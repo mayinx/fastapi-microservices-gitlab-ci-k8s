@@ -1,24 +1,38 @@
+# Purpose:
+# - verify that GitLab can create a pipeline for this project
+# - verify that the assigned runner actually picks up jobs
+# - verify that checkout worked and the expected repo structure exists
+# - verify that core local tools are available on the runner host
+
 stages:
   - smoke
 
 smoke_check:
   stage: smoke
   script:
+    # Show basic execution context
     - echo "=== basic context ==="
     - whoami
     - pwd
     - git branch --show-current || true
+
+    # Verify the expected exam repo structure is present
     - echo "=== repo tree ==="
     - ls -la
     - test -f docker-compose.yml
     - test -d gateway
     - test -d users
     - test -d orders
+
+    # Verify key tools that we will need later
     - echo "=== tool versions ==="
     - docker --version
     - docker compose version
     - python3 --version
+
+    # Validate that docker compose can parse the project file
     - echo "=== compose validation ==="
     - docker compose config > /tmp/compose-resolved.yml
     - test -s /tmp/compose-resolved.yml
+
     - echo "Smoke check passed."
