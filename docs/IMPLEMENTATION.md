@@ -62,8 +62,7 @@ Result: We have a clean baseline:
 
 ## Step 2 - smoke test 
 
-### Create gitlab ci fiel for initial smoke test
-
+### Create gitlab ci file for initial smoke test
 
 > Info: A local shell runner was chosen for the exam workflow because the project needed direct access to locally installed tools and the existing Kubernetes-capable Ubuntu environment (whcih was all set upo in the previous excercises). An initial untagged pipeline ran on a GitLab-hosted shared runner instead, where Docker was unavailable. The fix was to assign the local project runner and target it explicitly via runner tags. GitLab notes that the shell executor runs jobs directly on the runner host and is less isolated, so this approach is best reserved for trusted projects on owned infrastructure
 
@@ -120,8 +119,47 @@ smoke_check:
     - echo "Smoke check passed on local shell runner."
 ~~~
 
+Push file to gitlab to trigger pipeline 
 
-# Sources
+### Evidence - initial CI smoke test passed on the local shell runner
+
+This run confirmed that the pipeline executed on the intended local shell runner and that the project environment had access to Docker, Docker Compose, and Python before proceeding to later build and deployment steps.
+
+
+![GitLab CI pipeline showing the successful smoke_check job](./evidence/[2026-03-11]-GitLab-CI-Successful-Smoke-Test-Pipeline.png)
+*GitLab pipeline view showing the successful `smoke_check` job in the initial `smoke` stage.*
+
+
+~~~bash
+Preparing the "shell" executor
+Using Shell (bash) executor...
+Getting source from Git repository
+Checking out ec9b6e0f as detached HEAD (ref is main)...
+...
+$ whoami
+gitlab-runner
+...
+$ docker --version
+Docker version 29.1.5, build 0e6fee6
+...
+$ docker compose version
+Docker Compose version v5.0.2
+...
+$ python3 --version
+Python 3.12.3
+...
+$ docker compose config > /tmp/compose-resolved.yml
+$ test -s /tmp/compose-resolved.yml
+...
+$ echo "Smoke check passed on local shell runner."
+Smoke check passed on local shell runner.
+...
+Job succeeded
+~~~
+
+
+
+## Sources
 
 ### Ste 2 / Initial smoke test (`.gitlab-ci.yml`) 
 - [GitLab CI/CD YAML syntax reference](https://docs.gitlab.com/ci/yaml/)
