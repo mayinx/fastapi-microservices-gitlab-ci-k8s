@@ -3,17 +3,14 @@
 
 
 
-## Step 01 - Import GitHub repo into own public GitLab project + local project setup
+## Step 01 - Import GitHub repo into own public GitLab project + local project setup + quick repo inspection
 
 ### Create new gitlab project and import github upsteram / original repo into gitlab   
 
-URL used: https://github.com/DataScientest/gitlab_devops_exams.git
-
-Mirror repository left unchecked
-
-Username and Password fields left empty
-
-Gotcha: filling those optional credentials broke the import; leaving them empty made the public import work
+- URL used: https://github.com/DataScientest/gitlab_devops_exams.git
+- Mirror repository left unchecked
+- Username and Password fields left empty
+  Rationale. Filling those optional credentials can break the import; leaving them empty makes the public import work
 
 ### Git access setup
 
@@ -59,6 +56,90 @@ Result: We have a clean baseline:
 - upstream points to the DataScientest GitHub repo
 - current branch is main
 
+---
+
+### Initial repo inspection - **README +** `docker-compose.yml`
+
+#### Purpose
+- Quick orientation only, not a deep code audit
+- Identify **the app’s purpose**, **service layout**, **ports**, **build contexts**, and likely **runtime flow** before adding CI/CD automation
+
+#### What the README says about the app
+- Small **FastAPI microservices** project built around an **API gateway** pattern
+- 3 services total: `gateway`, `users`, `orders`
+- **`gateway`** handles routing, authentication, and authorization
+- Internal microservices are not meant to be accessed directly; traffic should go through the gateway
+- `users` manages user data and CRUD-style operations via a file-based fake database
+- `orders` lets authenticated users create and view orders
+- Documented local entrypoint: `http://localhost:8001/docs`
+
+#### What the Compose file shows
+- 3 FastAPI-based services: `gateway`, `users`, `orders`
+- **`gateway`** is the public entrypoint
+- Port mapping: `8001:8000`
+- `users` and `orders` have no direct host port exposure
+- `gateway` depends on `users` and `orders`
+- Expected traffic flow: external client -> `gateway` -> internal `users` / `orders`
+
+~~~yaml
+services:
+    gateway:
+        image: baranbartu/k-api-gateway:latest
+        command: sh -c "uvicorn main:app --reload --host 0.0.0.0"
+        build:
+            context: ./gateway
+            dockerfile: Dockerfile
+        env_file:
+            - ./gateway/.env
+        ports:
+          - 8001:8000
+        depends_on:
+          - users
+          - orders
+        volumes:
+          - ./gateway:/app
+
+    users:
+        image: baranbartu/k-users:latest
+        command: sh -c "uvicorn main:app --reload --host 0.0.0.0"
+        build:
+            context: ./users
+            dockerfile: Dockerfile
+        env_file:
+            - ./users/.env
+        volumes:
+          - ./users:/app
+
+    orders:
+        image: baranbartu/k-orders:latest
+        command: sh -c "uvicorn main:app --reload --host 0.0.0.0"
+        build:
+            context: ./orders
+            dockerfile: Dockerfile
+        env_file:
+            - ./orders/.env
+        volumes:
+          - ./orders:/app
+~~~
+
+#### Implementation-relevant observations
+- Each service is built from its own subdirectory: `./gateway`, `./users`, `./orders`
+- Each service loads its own `.env` file
+- Current image names still point to the upstream namespace: `baranbartu/...`
+- Those upstream image names are acceptable for initial local validation, but will need replacement later for exam-specific DockerHub publishing
+
+#### What this suggested for the next steps
+- Verify that the repo structure matches the Compose layout
+- Verify that Docker Compose can parse the project successfully
+- Verify that the gateway comes up on `localhost:8001`
+- Treat `users` and `orders` as internal-only services unless later Kubernetes exposure requires otherwise
+
+ 
+
+
+
+
+---
 
 ## Step 2 - smoke test 
 
@@ -157,7 +238,80 @@ Smoke check passed on local shell runner.
 Job succeeded
 ~~~
 
+---
 
+## Step 03 - Validate the local microservices stack with Docker Compose
+
+### Rationale
+
+Before automating builds, image publishing, Helm packaging, and Kubernetes deployment, the application should first be proven to work locally in its original Docker Compose form. This is the fastest way to confirm that the imported project builds successfully, starts all expected services, and exposes the gateway on the documented local entrypoint.
+
+### Commands
+
+~~~bash
+# Start the full 3-service stack locally and rebuild images from the current repo state.
+$ docker compose up --build -d
+...
+[+] Building finished
+[+] Running 7/7
+ ✔ Image baranbartu/k-orders:latest Built
+ ✔ Image baranbartu/k-api-gateway:latest Built
+ ✔ Image baranbartu/k-users:latest Built
+ ✔ Network fastapi-microservices-gitlab-ci-k-8-s_default Created
+ ✔ Container fastapi-microservices-gitlab-ci-k-8-s-users-1 Created
+ ✔ Container fastapi-microservices-gitlab-ci-k-8-s-orders-1 Created
+ ✔ Container fastapi-microservices-gitlab-ci-k-8-s-gateway-1 Created
+~~~
+
+### Result 
+
+The imported FastAPI microservices application built successfully with Docker Compose, started all expected containers, exposed the gateway on `localhost:8001`, and returned both the Swagger UI and the generated OpenAPI document. This provided a local runtime baseline before moving on to CI build, image publishing, Helm, and Kubernetes automation.
+
+### Notes
+
+- The upstream project currently builds images with the original image names from the imported repository. This will be adjusted later for the exam-specific DockerHub publishing flow.
+
+### Evidence
+
+~~~bash
+# Confirm that all expected services are running
+# => showing all 3 services (`gateway`, `orders`, `users`) in `Up` state, with the gateway published on local port `8001`.*
+$ docker compose ps
+NAME                                              IMAGE                             STATUS    PORTS
+fastapi-microservices-gitlab-ci-k-8-s-gateway-1   baranbartu/k-api-gateway:latest   Up ...    0.0.0.0:8001->8000/tcp
+fastapi-microservices-gitlab-ci-k-8-s-orders-1    baranbartu/k-orders:latest        Up ...
+fastapi-microservices-gitlab-ci-k-8-s-users-1     baranbartu/k-users:latest         Up ...
+
+# Check the gateway logs for a clean application startup
+$ docker compose logs --tail=50 gateway
+gateway-1  | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+gateway-1  | INFO:     Started reloader process [7] using statreload
+gateway-1  | INFO:     Started server process [9]
+gateway-1  | INFO:     Waiting for application startup.
+gateway-1  | INFO:     Application startup complete.
+
+# Verify that the public FastAPI docs endpoint responds successfully
+# (the Swagger UI provides human-readable proof that the gateway is reachable) 
+$ curl -I http://localhost:8001/docs
+HTTP/1.1 200 OK
+server: uvicorn
+content-type: text/html; charset=utf-8
+
+# Proof the backend is exposing the OpenAPI endpoint by fetching the generated OpenAPI document
+# (provides machine-readable proof that the FastAPI application is exposing its schema correctly)
+$ curl -s http://localhost:8001/openapi.json | head -c 300 && echo
+{"openapi":"3.0.2","info":{"title":"FastAPI","version":"0.1.0"},"paths":{"/api/login":{"post":{"summary":"Login","operationId":"login_api_login_post" ...
+...
+~~~
+
+![FastAPI gateway docs reachable locally](./evidence/[2026-03-11]-FastAPI-Swagger-UI.png)
+*FastAPI Swagger UI reachable at `http://localhost:8001/docs`, confirming that the gateway is accessible after the local Compose startup.*
+
+---
+
+
+
+---
 
 ## Sources
 
@@ -167,3 +321,10 @@ Job succeeded
 - [Bash Conditional Expressions](https://www.gnu.org/software/bash/manual/html_node/Bash-Conditional-Expressions.html)
 - [GNU Coreutils - `test` invocation - Check file types and compare values](https://www.gnu.org/software/coreutils/manual/html_node/test-invocation.html)
 - [Docker Docs - `docker compose config`](https://docs.docker.com/reference/cli/docker/compose/config/)
+
+### Step 03 / Local Docker Compose validation
+- [Docker Docs - `docker compose up`](https://docs.docker.com/reference/cli/docker/compose/up/)
+- [Docker Docs - `docker compose ps`](https://docs.docker.com/reference/cli/docker/compose/ps/)
+- [Docker Docs - `docker compose logs`](https://docs.docker.com/reference/cli/docker/compose/logs/)
+- [FastAPI - Metadata and Docs URLs (`/docs`, `/openapi.json`)](https://fastapi.tiangolo.com/tutorial/metadata/)
+- [DigitalOcean - How To Install and Use Docker Compose on Ubuntu](https://www.digitalocean.com/community/tutorials/how-to-install-and-use-docker-compose-on-ubuntu-22-04)
