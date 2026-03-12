@@ -2,6 +2,55 @@
 
 
 
+## TODO: Prerequistes 
+
+
+Project status / tree 
+
+~~~bash
+├── diagram.png
+├── docker-compose.yml
+├── docs.png
+├── gateway
+│   ├── auth.py
+│   ├── conf.py
+│   ├── core.py
+│   ├── datastructures
+│   │   ├── orders.py
+│   │   └── users.py
+│   ├── Dockerfile
+│   ├── exceptions.py
+│   ├── __init__.py
+│   ├── main.py
+│   ├── network.py
+│   ├── post_processing.py
+│   └── requirements.txt
+├── orders
+│   ├── Dockerfile
+│   ├── init_db.py
+│   ├── __init__.py
+│   ├── main.py
+│   ├── models.py
+│   └── requirements.txt
+├── README.md
+└── users
+    ├── auth.py
+    ├── datastructures.py
+    ├── Dockerfile
+    ├── fake
+    │   ├── db.py
+    │   ├── __init__.py
+    │   └── users.json
+    ├── __init__.py
+    ├── main.py
+    ├── requirements.txt
+    └── tests
+        ├── auth.py
+        ├── fake_db.py
+        └── __init__.py
+~~~
+
+
 
 ## Step 01 - Import GitHub repo into own public GitLab project + local project setup + quick repo inspection
 
@@ -389,9 +438,178 @@ fastapi-gitlab-staging               Active   3s
 ...
 ~~~
 
+---
+
+## Step 05 - Generate initial Kubernetes manifests from `docker-compose.yml` with Kompose
+
+### Rationale
+
+The exam explicitly requires Kubernetes manifests derived from the Compose setup before moving on to Helm packaging. Kompose was used here as a fast bootstrap tool to translate the existing `docker-compose.yml` into an initial Kubernetes manifest set. This is a strong starting point, even though Kompose conversions are not always fully production-ready and usually need a manual review pass afterwards.
+
+> [!NOTE]
+> **Kompose** is a conversion tool that translates a Docker Compose file into initial Kubernetes manifests. It is useful as a fast bootstrap step, but the generated files usually still need manual review before deployment.
+
+### Commands
+
+### Install Kompose
+
+~~~bash
+# Install Kompose via the official Linux binary release.
+$ curl -L https://github.com/kubernetes/kompose/releases/download/v1.38.0/kompose-linux-amd64 -o kompose
+
+# Make it executable and place it on PATH
+$ chmod +x kompose
+$ sudo mv ./kompose /usr/local/bin/kompose
+
+# Verify that Kompose is installed and available on PATH.
+$ kompose version
+1.38.0 (a8f5d1cbd)
+~~~
+
+### Convert docker-compose into Kubernetes manifests
+
+~~~bash
+# Create a target directory for the generated base manifests.
+$ mkdir -p k8s/base
+
+# Convert docker-compose.yml into Kubernetes manifests.
+$ kompose convert -f docker-compose.yml -o k8s/base
+WARN docker-compose.yml: the attribute `version` is obsolete, it will be ignored
+WARN Service "orders" won't be created because 'ports' is not specified
+WARN Service "users" won't be created because 'ports' is not specified
+INFO Kubernetes file "k8s/base/gateway-service.yaml" created
+INFO Kubernetes file "k8s/base/gateway-deployment.yaml" created
+INFO Kubernetes file "k8s/base/gateway--env-configmap.yaml" created
+INFO Kubernetes file "k8s/base/gateway-cm0-configmap.yaml" created
+INFO Kubernetes file "k8s/base/orders-deployment.yaml" created
+INFO Kubernetes file "k8s/base/orders--env-configmap.yaml" created
+INFO Kubernetes file "k8s/base/orders-cm0-configmap.yaml" created
+INFO Kubernetes file "k8s/base/users-deployment.yaml" created
+INFO Kubernetes file "k8s/base/users--env-configmap.yaml" created
+INFO Kubernetes file "k8s/base/users-cm0-configmap.yaml" created
+~~~
+
+### Generated files overview
+
+~~~bash
+$ tree k8s/base
+.
+├── gateway-cm0-configmap.yaml      # ConfigMap generated from gateway mounted content / files
+├── gateway-deployment.yaml         # Deployment for the public gateway workload
+├── gateway--env-configmap.yaml     # ConfigMap generated from gateway env_file
+├── gateway-service.yaml            # Service generated for gateway because ports were defined in Compose
+├── orders-cm0-configmap.yaml       # ConfigMap generated from orders mounted content / files
+├── orders-deployment.yaml          # Deployment for the internal orders workload
+├── orders--env-configmap.yaml      # ConfigMap generated from orders env_file
+├── users-cm0-configmap.yaml        # ConfigMap generated from users mounted content / files
+├── users-deployment.yaml           # Deployment for the internal users workload
+└── users--env-configmap.yaml       # ConfigMap generated from users env_file
+~~~
+
+> [!NOTE]
+> A **Deployment** is a **Kubernetes workload object** that **manages the desired state of Pods** for an application, for example which container image should run and how many replicas should exist.
+
+> [!NOTE]
+> A **Service** is a **Kubernetes networking object** that gives a **stable endpoint to a set of Pods**. In this step, only the `gateway` received a generated Service because only `gateway` exposed ports in the Compose file.
+
+> [!NOTE]
+> A **ConfigMap** is a Kubernetes object for **non-secret configuration data**. Kompose generated ConfigMaps here from `env_file` entries and mounted content from the Compose setup.
+
+#### Gateway
+- `gateway-deployment.yaml`
+  - Deployment for the `gateway` workload
+  - In Kubernetes terms, a Deployment manages the desired Pod state for this service
+- `gateway-service.yaml`
+  - Service for the `gateway`
+  - This is the only generated Service because `gateway` was the only Compose service with published ports
+- `gateway--env-configmap.yaml`
+  - ConfigMap generated from the Compose `env_file` input for `gateway`
+- `gateway-cm0-configmap.yaml`
+  - Additional ConfigMap generated by Kompose from mounted configuration/content
+  - In this project, this appears to come from the Compose-mounted gateway application directory
+
+#### Orders
+- `orders-deployment.yaml`
+  - Deployment for the `orders` workload
+- `orders--env-configmap.yaml`
+  - ConfigMap generated from the Compose `env_file` input for `orders`
+- `orders-cm0-configmap.yaml`
+  - Additional ConfigMap generated from mounted configuration/content
+- No `orders-service.yaml` was generated
+  - Kompose explicitly warned that no Service was created because no `ports` entry exists for `orders` in the Compose file
+
+#### Users
+- `users-deployment.yaml`
+  - Deployment for the `users` workload
+- `users--env-configmap.yaml`
+  - ConfigMap generated from the Compose `env_file` input for `users`
+- `users-cm0-configmap.yaml`
+  - Additional ConfigMap generated from mounted configuration/content
+- No `users-service.yaml` was generated
+  - Kompose explicitly warned that no Service was created because no `ports` entry exists for `users` in the Compose file
+
+### Result
+
+Kompose successfully generated an initial Kubernetes manifest set from the existing Compose setup. The conversion produced Deployments for all three application services, a Service for the public `gateway`, and ConfigMaps for environment/configuration inputs. This established the first Kubernetes-native baseline for the project.
+
+### Notes
+
+- Kompose is a bootstrap/conversion tool, not a guarantee of final production-ready manifests.
+- The conversion warning about the obsolete Compose `version` field is non-blocking but worth cleaning up later.
+- The missing `users` and `orders` Services are an expected follow-up item and should be reviewed before deployment, especially if the gateway needs stable in-cluster service discovery for those internal backends.
+
+### Evidence
+
+~~~bash
+# created k8s files
+$ ls -al k8s/base
+...
+-rw-r--r-- 1 ... ...   203 ... gateway--env-configmap.yaml
+-rw-r--r-- 1 ... ... 16214 ... gateway-cm0-configmap.yaml
+-rw-r--r-- 1 ... ...  1126 ... gateway-deployment.yaml
+-rw-r--r-- 1 ... ...   337 ... gateway-service.yaml
+-rw-r--r-- 1 ... ...   114 ... orders--env-configmap.yaml
+-rw-r--r-- 1 ... ...  2633 ... orders-cm0-configmap.yaml
+-rw-r--r-- 1 ... ...  1033 ... orders-deployment.yaml
+-rw-r--r-- 1 ... ...   111 ... users--env-configmap.yaml
+-rw-r--r-- 1 ... ...  5678 ... users-cm0-configmap.yaml
+-rw-r--r-- 1 ... ...  1023 ... users-deployment.yaml
+
+# Missing `users` and `orders` Services
+$ kompose convert -f docker-compose.yml -o k8s/base
+...
+WARN Service "orders" won't be created because 'ports' is not specified
+WARN Service "users" won't be created because 'ports' is not specified
+INFO Kubernetes file "k8s/base/gateway-service.yaml" created
+INFO Kubernetes file "k8s/base/gateway-deployment.yaml" created
+...
+INFO Kubernetes file "k8s/base/orders-deployment.yaml" created
+...
+INFO Kubernetes file "k8s/base/users-deployment.yaml" created
+...
+
+~~~
+
+---
+
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+---
+
 ## Sources
 
-### Ste 2 / Initial smoke test (`.gitlab-ci.yml`) 
+### Step 2 / Initial smoke test (`.gitlab-ci.yml`) 
 - [GitLab CI/CD YAML syntax reference](https://docs.gitlab.com/ci/yaml/)
 - [GitLab Runner - Shell executor](https://docs.gitlab.com/runner/executors/shell/)
 - [Bash Conditional Expressions](https://www.gnu.org/software/bash/manual/html_node/Bash-Conditional-Expressions.html)
@@ -409,3 +627,11 @@ fastapi-gitlab-staging               Active   3s
 - [Kubernetes - Namespaces](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)
 - [kubectl create namespace](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_namespace/)
 - [Kubernetes - Labels and Selectors](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/)
+
+### Step 05 / Generate Kubernetes manifests with Kompose
+- [Kompose - Installation](https://kompose.io/installation/)
+- [Kompose - Getting Started](https://kompose.io/getting-started/)
+- [Kompose - User Guide](https://kompose.io/user-guide/)
+- [Kubernetes - Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+- [Kubernetes - Service](https://kubernetes.io/docs/concepts/services-networking/service/)
+- [Kubernetes - ConfigMaps](https://kubernetes.io/docs/concepts/configuration/configmap/)

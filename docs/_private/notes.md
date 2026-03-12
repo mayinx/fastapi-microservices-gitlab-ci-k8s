@@ -64,4 +64,4 @@ Result: We have a clean baseline:
 
 
 
-git commit -m "Create project-specific Kubernetes namespaces for exam environments"
+ git commit -m "Generate initial Kubernetes manifests from Compose with Kompose"
