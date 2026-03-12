@@ -313,3 +313,62 @@ docker compose down
 - all 3 Deployments roll out successfully
 - `gateway`, `users`, and `orders` log clean startup
 - `curl -I http://localhost:9001/docs` returns `200 OK`
+
+---
+
+## Step 08 - Scaffold a minimal Helm chart from the working manifests
+
+### Create the Helm chart scaffold
+~~~bash
+# Verify Helm is available locally.
+helm version
+
+# Create the chart scaffold.
+mkdir -p charts
+helm create charts/fastapi-gitlab
+~~~
+
+### Freeze the currently working manifest set
+~~~bash
+# Create a stable copy of the currently trusted working manifests.
+mkdir -p k8s/final-dev-snapshot
+
+cp k8s/base/gateway-deployment.yaml k8s/final-dev-snapshot/
+cp k8s/base/users-deployment.yaml k8s/final-dev-snapshot/
+cp k8s/base/orders-deployment.yaml k8s/final-dev-snapshot/
+cp k8s/base/gateway-service.yaml k8s/final-dev-snapshot/
+cp k8s/base/users-service.yaml k8s/final-dev-snapshot/
+cp k8s/base/orders-service.yaml k8s/final-dev-snapshot/
+cp k8s/base/gateway--env-configmap.yaml k8s/final-dev-snapshot/
+cp k8s/base/users--env-configmap.yaml k8s/final-dev-snapshot/
+cp k8s/base/orders--env-configmap.yaml k8s/final-dev-snapshot/
+~~~
+
+### Replace the default Helm example templates with the working manifests
+~~~bash
+# Remove Helm's default example templates.
+rm -f charts/fastapi-gitlab/templates/deployment.yaml \
+      charts/fastapi-gitlab/templates/service.yaml \
+      charts/fastapi-gitlab/templates/serviceaccount.yaml \
+      charts/fastapi-gitlab/templates/hpa.yaml \
+      charts/fastapi-gitlab/templates/ingress.yaml \
+      charts/fastapi-gitlab/templates/httproute.yaml \
+      charts/fastapi-gitlab/templates/NOTES.txt
+
+rm -rf charts/fastapi-gitlab/templates/tests
+
+# Copy the known-good manifests into the Helm chart templates directory.
+cp k8s/final-dev-snapshot/*.yaml charts/fastapi-gitlab/templates/
+~~~
+
+### Verify the chart structure and validity
+~~~bash
+tree -L 2 charts/fastapi-gitlab
+helm lint charts/fastapi-gitlab
+~~~
+
+### Success criteria
+- Helm is available locally
+- `charts/fastapi-gitlab/` exists
+- the chart `templates/` directory contains the copied working manifests
+- `helm lint charts/fastapi-gitlab` passes

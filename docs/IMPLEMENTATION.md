@@ -1036,12 +1036,161 @@ server: uvicorn
 content-type: text/html; charset=utf-8
 ~~~
 
-
-
-
 ----
 
- 
+## Step 08 - Scaffold a minimal Helm chart from the working Kubernetes manifest snapshot
+
+### Rationale
+
+The exam requires not only Kubernetes manifests, but also the associated Helm chart. At this stage, a full parameterized multi-service Helm chart would have been unnecessary complexity. The safer and faster approach was to start from the already working Kubernetes manifest set and wrap that state in a minimal Helm chart first.
+
+To make that possible, the current known-good dev manifests were frozen into `k8s/final-dev-snapshot/`. This "snapshot" is simply a stable copy of the manifests that were already proven to work after the DockerHub image fix and the `/app` ConfigMap mount hotfix.
+
+The goal of this step was therefore:
+
+- create a Helm chart scaffold
+- remove the default example templates from that scaffold
+- copy the known-good manifests into the chart
+- verify that the resulting chart is structurally valid before attempting a Helm-based installation
+
+> [!NOTE]
+> `helm create` generates a starter chart with common example files and directories. Those defaults are useful as a scaffold, but in this project they did not reflect the real 3-service application structure. The chart was therefore reduced to the minimal set needed for the working application manifests.
+
+> [!NOTE]
+> The `k8s/final-dev-snapshot/` directory is **not** a Kubernetes feature. In this project, it simply means: a frozen copy of the currently trusted, working manifest set, used as a stable input for the first Helm chart.
+
+### Create the Helm chart scaffold
+
+~~~bash
+# Check that Helm is available locally.
+$ helm version
+version.BuildInfo{Version:"v3.20.0", ...}
+
+# Create the charts directory if needed.
+$ mkdir -p charts
+
+# Generate a starter Helm chart scaffold.
+$ helm create charts/fastapi-gitlab
+Creating charts/fastapi-gitlab
+~~~
+
+### Freeze the currently working manifest set
+
+~~~bash
+# Create a stable copy of the currently working manifests.
+$ mkdir -p k8s/final-dev-snapshot
+
+# Copy the known-good deployment, service, and env ConfigMap manifests.
+$ cp k8s/base/gateway-deployment.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/users-deployment.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/orders-deployment.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/gateway-service.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/users-service.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/orders-service.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/gateway--env-configmap.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/users--env-configmap.yaml k8s/final-dev-snapshot/
+$ cp k8s/base/orders--env-configmap.yaml k8s/final-dev-snapshot/
+~~~
+
+### Replace the default Helm example templates with the working manifests
+
+~~~bash
+# Remove Helm's default example templates.
+# These belong to a generic starter app, not to the real 3-service project.
+$ rm -f charts/fastapi-gitlab/templates/deployment.yaml \
+      charts/fastapi-gitlab/templates/service.yaml \
+      charts/fastapi-gitlab/templates/serviceaccount.yaml \
+      charts/fastapi-gitlab/templates/hpa.yaml \
+      charts/fastapi-gitlab/templates/ingress.yaml \
+      charts/fastapi-gitlab/templates/httproute.yaml \
+      charts/fastapi-gitlab/templates/NOTES.txt
+
+$ rm -rf charts/fastapi-gitlab/templates/tests
+
+# Copy the known-good manifests into the Helm chart templates directory.
+$ cp k8s/final-dev-snapshot/*.yaml charts/fastapi-gitlab/templates/
+~~~
+
+### Inspect and validate the chart structure
+
+~~~bash
+# Inspect the chart structure after replacing the default templates.
+$ tree -L 2 charts/fastapi-gitlab
+charts/fastapi-gitlab
+├── charts
+├── Chart.yaml
+├── templates
+│   ├── gateway-deployment.yaml
+│   ├── gateway--env-configmap.yaml
+│   ├── gateway-service.yaml
+│   ├── _helpers.tpl
+│   ├── orders-deployment.yaml
+│   ├── orders--env-configmap.yaml
+│   ├── orders-service.yaml
+│   ├── users-deployment.yaml
+│   ├── users--env-configmap.yaml
+│   └── users-service.yaml
+└── values.yaml
+
+# Lint the chart to verify that it is structurally valid.
+$ helm lint charts/fastapi-gitlab
+==> Linting charts/fastapi-gitlab
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+~~~
+
+### Result
+
+A minimal Helm chart scaffold now exists for the working multi-service application. The default example templates were removed, the known-good manifests were copied into the chart, and `helm lint` confirmed that the resulting chart is well-formed.
+
+This established a safe baseline for the next step: rendering and installing the chart into a separate namespace as a real Helm-managed release.
+
+### Notes
+
+- This first Helm chart is intentionally minimal and not yet strongly parameterized.
+- The goal of this step was packaging and validation, not advanced chart design.
+- The remaining `_helpers.tpl` and `values.yaml` files are still part of the Helm scaffold, even though the copied manifests do not yet use them directly.
+- The `icon is recommended` message from `helm lint` is informational only and did not block chart validation.
+
+### Evidence
+
+~~~bash
+# Helm available locally
+$ helm version
+version.BuildInfo{Version:"v3.20.0", ...}
+
+# Chart scaffold created successfully
+$ helm create charts/fastapi-gitlab
+Creating charts/fastapi-gitlab
+
+# Final chart structure after replacing default templates
+$ tree -L 2 charts/fastapi-gitlab
+charts/fastapi-gitlab
+├── charts
+├── Chart.yaml
+├── templates
+│   ├── gateway-deployment.yaml
+│   ├── gateway--env-configmap.yaml
+│   ├── gateway-service.yaml
+│   ├── _helpers.tpl
+│   ├── orders-deployment.yaml
+│   ├── orders--env-configmap.yaml
+│   ├── orders-service.yaml
+│   ├── users-deployment.yaml
+│   ├── users--env-configmap.yaml
+│   └── users-service.yaml
+└── values.yaml
+
+# Chart validated successfully
+$ helm lint charts/fastapi-gitlab
+==> Linting charts/fastapi-gitlab
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+~~~
+
+---
 
 
 
@@ -1096,3 +1245,10 @@ content-type: text/html; charset=utf-8
 - [kubectl port-forward](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/)
 - [Kubernetes - ConfigMaps](https://kubernetes.io/docs/concepts/configuration/configmap/)
 - [Kompose - User Guide](https://kompose.io/user-guide/)
+
+### Step 08 / Minimal Helm chart scaffold from the working manifest snapshot
+- [Helm - Charts](https://helm.sh/docs/topics/charts/)
+- [helm create](https://helm.sh/docs/helm/helm_create/)
+- [helm lint](https://helm.sh/docs/helm/helm_lint/)
+- [helm template](https://helm.sh/docs/helm/helm_template/)
+- [Helm - Chart Best Practices](https://helm.sh/docs/chart_best_practices/)
