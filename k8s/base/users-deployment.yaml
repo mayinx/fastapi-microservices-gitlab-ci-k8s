@@ -30,13 +30,5 @@ spec:
           envFrom:
             - configMapRef:
                 name: users--env
-          image: baranbartu/k-users:latest
+          image: mayinx/fastapi-gitlab-users:dev1
           name: users
-          volumeMounts:
-            - mountPath: /app
-              name: users-cm0
-      restartPolicy: Always
-      volumes:
-        - configMap:
-            name: users-cm0
-          name: users-cm0

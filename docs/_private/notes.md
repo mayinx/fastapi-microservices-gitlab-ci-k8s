@@ -64,4 +64,4 @@ Result: We have a clean baseline:
 
 
 
- git commit -m "Generate initial Kubernetes manifests from Compose with Kompose"
+git commit -m "Deploy base manifests to dev and add missing internal services"

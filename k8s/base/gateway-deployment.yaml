@@ -30,16 +30,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: gateway--env
-          image: baranbartu/k-api-gateway:latest
+          image: mayinx/fastapi-gitlab-gateway:dev1
           name: gateway
           ports:
             - containerPort: 8000
               protocol: TCP
-          volumeMounts:
-            - mountPath: /app
-              name: gateway-cm0
-      restartPolicy: Always
-      volumes:
-        - configMap:
-            name: gateway-cm0
-          name: gateway-cm0

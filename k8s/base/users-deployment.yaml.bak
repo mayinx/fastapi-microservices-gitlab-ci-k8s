@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    kompose.cmd: kompose convert -f docker-compose.yml -o k8s/base
+    kompose.version: 1.38.0 (a8f5d1cbd)
+  labels:
+    io.kompose.service: users
+  name: users
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      io.kompose.service: users
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        kompose.cmd: kompose convert -f docker-compose.yml -o k8s/base
+        kompose.version: 1.38.0 (a8f5d1cbd)
+      labels:
+        io.kompose.service: users
+    spec:
+      containers:
+        - args:
+            - sh
+            - -c
+            - uvicorn main:app --reload --host 0.0.0.0
+          envFrom:
+            - configMapRef:
+                name: users--env
+          image: mayinx/fastapi-gitlab-users:dev1
+          name: users
+          volumeMounts:
+            - mountPath: /app
+              name: users-cm0
+      restartPolicy: Always
+      volumes:
+        - configMap:
+            name: users-cm0
+          name: users-cm0

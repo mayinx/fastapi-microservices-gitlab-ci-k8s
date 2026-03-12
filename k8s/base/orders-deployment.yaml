@@ -30,13 +30,5 @@ spec:
           envFrom:
             - configMapRef:
                 name: orders--env
-          image: baranbartu/k-orders:latest
+          image: mayinx/fastapi-gitlab-orders:dev1
           name: orders
-          volumeMounts:
-            - mountPath: /app
-              name: orders-cm0
-      restartPolicy: Always
-      volumes:
-        - configMap:
-            name: orders-cm0
-          name: orders-cm0

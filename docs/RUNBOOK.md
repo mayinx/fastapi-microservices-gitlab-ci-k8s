@@ -1,6 +1,6 @@
 # Runbook - GitLab CI / Kubernetes exam project
 
-Short operational runbook for the FastAPI microservices GitLab CI/Kubernetes exam project.
+Short operational runbook for the FastAPI microservices GitLab CI/Kubernetes project.
 
 ---
 
@@ -201,3 +201,115 @@ tree k8s/base
 - Deployments exist for `gateway`, `orders`, and `users`
 - A Service exists for `gateway`
 - Kompose warns that `users` and `orders` Services were not created because no ports were defined
+
+
+---
+
+## Step 06 - Bootstrap Kubernetes objects and generate the missing internal Services
+
+~~~bash
+kubectl apply -n fastapi-gitlab-dev -f k8s/base
+
+kubectl expose deployment users \
+  --name=users \
+  --port=8000 \
+  --target-port=8000 \
+  --dry-run=client \
+  -o yaml \
+  -n fastapi-gitlab-dev > k8s/base/users-service.yaml
+
+kubectl expose deployment orders \
+  --name=orders \
+  --port=8000 \
+  --target-port=8000 \
+  --dry-run=client \
+  -o yaml \
+  -n fastapi-gitlab-dev > k8s/base/orders-service.yaml
+
+kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/users-service.yaml \
+  -f k8s/base/orders-service.yaml
+~~~
+
+### Verify
+~~~bash
+kubectl get services -n fastapi-gitlab-dev
+~~~
+
+Expected services:
+- `gateway`
+- `users`
+- `orders`
+
+---
+
+## Step 07 - Publish images, patch manifests, apply the hotfix, and verify the successful dev deployment
+
+### Publish images to DockerHub
+~~~bash
+docker login
+
+docker tag baranbartu/k-api-gateway:latest mayinx/fastapi-gitlab-gateway:dev1
+docker tag baranbartu/k-users:latest mayinx/fastapi-gitlab-users:dev1
+docker tag baranbartu/k-orders:latest mayinx/fastapi-gitlab-orders:dev1
+
+docker push mayinx/fastapi-gitlab-gateway:dev1
+docker push mayinx/fastapi-gitlab-users:dev1
+docker push mayinx/fastapi-gitlab-orders:dev1
+~~~
+
+### Patch the image references in the Deployment manifests
+~~~bash
+sed -i 's#image: baranbartu/k-api-gateway:latest#image: mayinx/fastapi-gitlab-gateway:dev1#' k8s/base/gateway-deployment.yaml
+sed -i 's#image: baranbartu/k-users:latest#image: mayinx/fastapi-gitlab-users:dev1#' k8s/base/users-deployment.yaml
+sed -i 's#image: baranbartu/k-orders:latest#image: mayinx/fastapi-gitlab-orders:dev1#' k8s/base/orders-deployment.yaml
+
+grep -R "image:" -n k8s/base/*deployment.yaml
+~~~
+
+### Remove the broken Kompose-generated `/app` ConfigMap mounts
+~~~bash
+cp k8s/base/gateway-deployment.yaml k8s/base/gateway-deployment.yaml.bak
+cp k8s/base/users-deployment.yaml k8s/base/users-deployment.yaml.bak
+cp k8s/base/orders-deployment.yaml k8s/base/orders-deployment.yaml.bak
+
+sed -i '38,45d' k8s/base/gateway-deployment.yaml
+sed -i '35,42d' k8s/base/users-deployment.yaml
+sed -i '35,42d' k8s/base/orders-deployment.yaml
+~~~
+
+### Redeploy and verify rollout
+~~~bash
+kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/gateway-deployment.yaml \
+  -f k8s/base/users-deployment.yaml \
+  -f k8s/base/orders-deployment.yaml
+
+kubectl rollout status deployment/gateway -n fastapi-gitlab-dev
+kubectl rollout status deployment/users -n fastapi-gitlab-dev
+kubectl rollout status deployment/orders -n fastapi-gitlab-dev
+
+kubectl logs deployment/gateway -n fastapi-gitlab-dev --tail=100
+kubectl logs deployment/users -n fastapi-gitlab-dev --tail=100
+kubectl logs deployment/orders -n fastapi-gitlab-dev --tail=100
+~~~
+
+### Verify Kubernetes access
+~~~bash
+kubectl port-forward -n fastapi-gitlab-dev deployment/gateway 9001:8000
+~~~
+
+In a second terminal:
+~~~bash
+curl -I http://localhost:9001/docs
+~~~
+
+### Cleanup
+~~~bash
+docker compose down
+~~~
+
+### Success criteria
+- all 3 Deployments roll out successfully
+- `gateway`, `users`, and `orders` log clean startup
+- `curl -I http://localhost:9001/docs` returns `200 OK`

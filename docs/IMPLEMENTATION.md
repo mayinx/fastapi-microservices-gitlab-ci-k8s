@@ -2,10 +2,19 @@
 
 
 
-## TODO: Prerequistes 
+## Prerequisites
 
+### Local baseline before project work
+- **Ubuntu 24.04 workstation** available as the local DevOps environment
+- **Git and SSH access to GitLab** already working
+- **Docker Engine and Docker Compose** already installed locally
+- **Python 3** already available locally
+- **`kubectl`** already installed and configured
+- Local single-node **k3s cluster** already running and reachable
+- Local **GitLab shell runner** already installed and later assigned to this project
+- **Kompose (!= Compose) was not part of the initial baseline** and was installed later in **Step 05**
 
-Project status / tree 
+### Initial project status / tree
 
 ~~~bash
 ├── diagram.png
@@ -50,7 +59,7 @@ Project status / tree
         └── __init__.py
 ~~~
 
-
+---
 
 ## Step 01 - Import GitHub repo into own public GitLab project + local project setup + quick repo inspection
 
@@ -592,15 +601,447 @@ INFO Kubernetes file "k8s/base/users-deployment.yaml" created
 
 ---
 
+## Step 06 - Complete the missing internal Services and perform the first Kubernetes deployment attempt in `fastapi-gitlab-dev`
+
+### Rationale
+
+- The Kompose-generated base manifests inm Step 05 created a `Service` only for `gateway` and not for the inetrnal backend `users` + `orders`, because `gateway` was the only Compose service with published ports. 
+
+- At the same time, the gateway configuration expects to reach those internal backends by stable in-cluster service names as `http://users:8000` and `http://orders:8000`:
+
+~~~bash
+# gateway/.env (injected in docker-compose.yml)
+USERS_SERVICE_URL=http://users:8000
+ORDERS_SERVICE_URL=http://orders:8000
+~~~
+
+~~~yml
+# docker-compose.yml
+
+# The gateway is published as `8001:8000` in Compose and included env-vars 
+# for users- + orders-service-urls from gateway/.env, that point each to 8000:
+# - Application / container port = `8000`
+# - Gateway host port in Compose = `8001`
+# - Internal backend service port expected by the gateway = `8000`
+services:
+    gateway:
+        image: baranbartu/k-api-gateway:latest
+        # ...
+        env_file:
+            - ./gateway/.env
+        ports:
+          - 8001:8000
+        depends_on:
+          - users
+          - orders
+    # ...
+~~~
+
+- So the `users` and `orders` Pods also need Kubernetes `Service` objects with stable in-cluster Service names, even though they are not meant to be exposed outside the cluster. The goal here is internal service discovery, not public exposure.
+
+- The next steps are therefore to:
+  - deploy the generated manifests into the `fastapi-gitlab-dev` namespace
+  - create the missing internal Services
+  - check whether the first Kubernetes-based deployment attempt actually starts successfully
+  - and, if not, capture the failure mode for the corrective step in Step 07
+
+### Deploy the Kompose-generated base manifests into `fastapi-gitlab-dev` with `kubectl apply`
+
+> [!NOTE]
+> `kubectl apply` creates or updates Kubernetes resources from YAML manifests. It is the standard manifest-driven workflow for managing application resources in a cluster. 
+> Applying the manifests deploys the declared Kubernetes resources into the local k3s cluster, scoped to the fastapi-gitlab-dev namespace. The YAML files in the repository are the declarative source of truth; the live Deployments, Services, ConfigMaps, Pods, and ReplicaSets are created inside the cluster.
+
+~~~bash
+# Apply the generated base manifests into the dev namespace.
+$ kubectl apply -n fastapi-gitlab-dev -f k8s/base
+~~~
+
+### Generate the missing internal Service manifests with `kubectl expose` 
+
+> [!NOTE]
+> `kubectl expose` creates a Kubernetes Service from an existing resource such as a Deployment. It reuses the resource selector to create a stable network endpoint for the Pods behind it.
+> `kubectl expose ... --dry-run=client -o yaml >` does not deploy anything yet. It only generates Service manifests and saves them in the repo.
+
+~~~bash
+# Generate a Service manifest for the users Deployment.
+# kubectl expose = create a Service from an existing Deployment
+# --port         = Service port exposed inside the cluster
+# --target-port  = container port inside the target Pods
+# --dry-run      = generate only, do not create yet
+# -o yaml        = print the generated Service as YAML
+# -n             = use the fastapi-gitlab-dev namespace
+$ kubectl expose deployment users \
+  --name=users \
+  --port=8000 \
+  --target-port=8000 \
+  --dry-run=client \
+  -o yaml \
+  -n fastapi-gitlab-dev > k8s/base/users-service.yaml
+
+# Generate a Service manifest for the orders Deployment.
+$ kubectl expose deployment orders \
+  --name=orders \
+  --port=8000 \
+  --target-port=8000 \
+  --dry-run=client \
+  -o yaml \
+  -n fastapi-gitlab-dev > k8s/base/orders-service.yaml
+~~~
+
+### Apply the missing internal Services
+
+~~~bash
+# Apply the newly generated internal Service manifests.
+$ kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/users-service.yaml \
+  -f k8s/base/orders-service.yaml
+~~~
+
+### Verify rollout and resource state
+
+~~~bash
+# Show all workload and networking resources in the dev namespace.
+$ kubectl get all -n fastapi-gitlab-dev
+
+# Check the rollout status of all 3 Deployments.
+# A failed rollout here is still valuable evidence for the next corrective step.
+$ kubectl rollout status deployment/gateway -n fastapi-gitlab-dev
+$ kubectl rollout status deployment/users -n fastapi-gitlab-dev
+$ kubectl rollout status deployment/orders -n fastapi-gitlab-dev
+
+# Inspect the gateway logs.
+$ kubectl logs deployment/gateway -n fastapi-gitlab-dev --tail=50
+~~~
+
+### Initial local access verification attempt
+
+We utilize kubectl port-forward for a first attempt to access the gateway locally through Kubernetes:
+
+> [!NOTE]
+> `kubectl port-forward` creates a temporary local tunnel to a Pod or Service inside the cluster. This is useful for quick testing without changing the Service type.
+
+~~~bash
+# First access attempt during the initial deployment phase:
+# forward local port 8001 to the gateway Service and then test the docs endpoint.
+$ kubectl port-forward -n fastapi-gitlab-dev service/gateway 8001:8000
+~~~
+
+In a second terminal:
+
+~~~bash
+$ curl -I http://localhost:8001/docs
+~~~
+
+- **This attempt did not provide a reliable Kubernetes success proof yet.** 
+  - During Step 06, the rollout had not actually succeeded, and the old Docker Compose stack was still bound to local port `8001`. 
+  - A successful `curl` on that port could therefore have hit the still-running Compose gateway instead of the Kubernetes deployment.
+
+- **The final successful Kubernetes access verification is documented in Step 07.**
+
+- **At this point, the missing internal Services had been added successfully, but the deployment still could not be treated as functionally running because the Pods had not started cleanly yet.**
+
+### Result
+
+- 1. The first Kubernetes deployment attempt into `fastapi-gitlab-dev` successfully created the expected ConfigMaps, Deployments, and Services, including the newly added internal `users` and `orders` Services. 
+- 2. **However, the Pods did not start successfully. The workloads failed with `ErrImagePull` / `ImagePullBackOff`**.
+  - In Kubernetes, `ImagePullBackOff` means the kubelet could not pull the referenced container image and keeps retrying with increasing backoff. 
+  - This suggests, **that the immediate blocker is image availability** rather than missing Kubernetes object definitions.
+  - This needs to be fied in Step 07.
+
+### Notes
+
+- The internal `users` and `orders` Services were not generated by Kompose because those services had no published `ports` entries in the original Compose file.
+- Generating the missing Services with `kubectl expose ... --dry-run=client -o yaml` keeps the result reproducible and stores the manifests back into the repository.
+- `kubectl port-forward` is a temporary local access method for validation; it does not change the actual Service type in the cluster.
+
+- The first rollout failure was caused by the upstream `baranbartu/...` image references not being pullable by the local k3s cluster.
+- The corrective image publication, manifest patching, and successful redeployment are documented in Step 07.
+
+### Evidence
+
+~~~bash
+# Base manifests applied into the dev namespace
+$ kubectl apply -n fastapi-gitlab-dev -f k8s/base
+configmap/gateway--env created
+configmap/gateway-cm0 created
+deployment.apps/gateway created
+service/gateway created
+configmap/orders--env created
+configmap/orders-cm0 created
+deployment.apps/orders created
+configmap/users--env created
+configmap/users-cm0 created
+deployment.apps/users created
+
+# Missing internal Services created from Deployments
+$ kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/users-service.yaml \
+  -f k8s/base/orders-service.yaml
+service/users created
+service/orders created
+
+# Resources visible in the dev namespace after the first deployment attempt
+$ kubectl get all -n fastapi-gitlab-dev
+NAME                           READY   STATUS             RESTARTS   AGE
+pod/gateway-...                0/1     ImagePullBackOff   0          ...
+pod/orders-...                 0/1     ImagePullBackOff   0          ...
+pod/users-...                  0/1     ImagePullBackOff   0          ...
+
+NAME              TYPE        CLUSTER-IP      PORT(S)    AGE
+service/gateway   ClusterIP   ...             8001/TCP   ...
+service/orders    ClusterIP   ...             8000/TCP   ...
+service/users     ClusterIP   ...             8000/TCP   ...
+
+NAME                      READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/gateway   0/1     1            0           ...
+deployment.apps/orders    0/1     1            0           ...
+deployment.apps/users     0/1     1            0           ...
+
+# Pod pull failure evidence
+$ kubectl describe pod orders-... -n fastapi-gitlab-dev
+...
+Image:         baranbartu/k-orders:latest
+State:         Waiting
+  Reason:      ErrImagePull
+Events:
+  ...
+  Failed to pull image "baranbartu/k-orders:latest": pull access denied, repository does not exist or may require authorization
+  ...
+  Error: ImagePullBackOff
+~~~
+
+---
+
+## Step 07 - Publish user-owned images to DockerHub, hotfix the generated Deployments, and validate the successful dev deployment
+
+### Rationale
+
+- Step 06 proved that the generated Kubernetes objects were structurally valid enough to be created, but the Pods did not start because the local k3s cluster could not pull the referenced upstream images. 
+  - The next corrective step was therefore to publish the already built local images to a user-owned DockerHub namespace, patch the generated Deployment manifests to use those image references, and redeploy them into `fastapi-gitlab-dev`.
+
+- A second runtime issue then became visible: the Kompose-generated `*-cm0` ConfigMap mounts were mounted onto `/app`, which hid the application code that was already baked into the images. 
+  - This broke Python imports in `gateway` and `users` (`datastructures`, `fake`). The final hotfix was to remove those `/app` ConfigMap mounts while keeping the generated `*-env` ConfigMaps.
+
+> [!NOTE]
+> `ImagePullBackOff` means Kubernetes cannot pull the referenced image and keeps retrying with backoff.
+
+> [!NOTE]
+> The local Docker Compose build and the local k3s cluster do not automatically share the same image source. Docker built the images locally, but k3s still tried to pull them by image name.
+
+### Inspect the current image references and local images
+
+~~~bash
+# Show the image references currently used by the generated Deployments.
+$ grep -R "image:" -n k8s/base/*deployment.yaml
+
+# Show the locally built images that are currently available in Docker.
+$ docker images | grep -E 'baranbartu/k-(api-gateway|users|orders)'
+~~~
+
+### Publish the local images to DockerHub
+
+> [!NOTE]
+> `docker login` authenticates the Docker client against a registry.
+> `docker image tag` creates a new image reference that points to an existing local image.
+> `docker image push` uploads that image reference to the remote registry.
+
+~~~bash
+# Authenticate to DockerHub.
+$ docker login
+
+# Retag the locally built images for the user's own DockerHub namespace.
+$ docker tag baranbartu/k-api-gateway:latest mayinx/fastapi-gitlab-gateway:dev1
+$ docker tag baranbartu/k-users:latest mayinx/fastapi-gitlab-users:dev1
+$ docker tag baranbartu/k-orders:latest mayinx/fastapi-gitlab-orders:dev1
+
+# Push the images to DockerHub.
+$ docker push mayinx/fastapi-gitlab-gateway:dev1
+$ docker push mayinx/fastapi-gitlab-users:dev1
+$ docker push mayinx/fastapi-gitlab-orders:dev1
+~~~
+
+### Patch the generated Deployment manifests to use the DockerHub images
+
+~~~bash
+# Replace the upstream image references with the user-owned DockerHub image references.
+$ sed -i 's#image: baranbartu/k-api-gateway:latest#image: mayinx/fastapi-gitlab-gateway:dev1#' k8s/base/gateway-deployment.yaml
+$ sed -i 's#image: baranbartu/k-users:latest#image: mayinx/fastapi-gitlab-users:dev1#' k8s/base/users-deployment.yaml
+$ sed -i 's#image: baranbartu/k-orders:latest#image: mayinx/fastapi-gitlab-orders:dev1#' k8s/base/orders-deployment.yaml
+
+# Verify the patched image references.
+$ grep -R "image:" -n k8s/base/*deployment.yaml
+~~~
+
+### Redeploy the patched Deployments
+
+~~~bash
+# Re-apply the patched Deployments into the dev namespace.
+$ kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/gateway-deployment.yaml \
+  -f k8s/base/users-deployment.yaml \
+  -f k8s/base/orders-deployment.yaml
+
+# Check resource state.
+$ kubectl get all -n fastapi-gitlab-dev
+
+# Wait for the new rollout.
+$ kubectl rollout status deployment/gateway -n fastapi-gitlab-dev
+$ kubectl rollout status deployment/users -n fastapi-gitlab-dev
+$ kubectl rollout status deployment/orders -n fastapi-gitlab-dev
+~~~
+
+### Diagnose the second runtime issue from the logs
+
+~~~bash
+# Inspect logs after the image issue is fixed.
+$ kubectl logs deployment/gateway -n fastapi-gitlab-dev --tail=100
+$ kubectl logs deployment/users -n fastapi-gitlab-dev --tail=100
+$ kubectl logs deployment/orders -n fastapi-gitlab-dev --tail=100
+~~~
+
+The logs then showed:
+- `gateway`: `ModuleNotFoundError: No module named 'datastructures'`
+- `users`: `ModuleNotFoundError: No module named 'fake'`
+- `orders`: started successfully
+
+This pointed to the Kompose-generated `*-cm0` ConfigMap mounts that were mounted onto `/app` and hid the application code inside the images.
+
+### Remove the broken `/app` ConfigMap mounts from the generated Deployments
+
+~~~bash
+# Backup the generated Deployment manifests first.
+$ cp k8s/base/gateway-deployment.yaml k8s/base/gateway-deployment.yaml.bak
+$ cp k8s/base/users-deployment.yaml k8s/base/users-deployment.yaml.bak
+$ cp k8s/base/orders-deployment.yaml k8s/base/orders-deployment.yaml.bak
+
+# Remove the Kompose-generated /app ConfigMap mounts.
+$ sed -i '38,45d' k8s/base/gateway-deployment.yaml
+$ sed -i '35,42d' k8s/base/users-deployment.yaml
+$ sed -i '35,42d' k8s/base/orders-deployment.yaml
+
+# Re-apply the patched Deployments.
+$ kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/gateway-deployment.yaml \
+  -f k8s/base/users-deployment.yaml \
+  -f k8s/base/orders-deployment.yaml
+
+# Wait for the corrected rollout to finish.
+$ kubectl rollout status deployment/gateway -n fastapi-gitlab-dev
+$ kubectl rollout status deployment/users -n fastapi-gitlab-dev
+$ kubectl rollout status deployment/orders -n fastapi-gitlab-dev
+~~~
+
+### Verify healthy runtime logs
+
+~~~bash
+$ kubectl logs deployment/gateway -n fastapi-gitlab-dev --tail=100
+$ kubectl logs deployment/users -n fastapi-gitlab-dev --tail=100
+$ kubectl logs deployment/orders -n fastapi-gitlab-dev --tail=100
+~~~
+
+Expected result:
+- all 3 services start cleanly
+- no `ModuleNotFoundError`
+- `gateway` and `users` show `Application startup complete`
+- `orders` shows successful Tortoise ORM startup
+
+### Verify Kubernetes access through the gateway
+
+> [!NOTE]
+> `kubectl port-forward` creates a temporary local tunnel to a Pod or Service inside the cluster. For a clean verification, a different local port was used than the old Docker Compose port to avoid collisions and misleading results.
+
+~~~bash
+# Forward local port 9001 directly to the gateway Deployment port 8000.
+$ kubectl port-forward -n fastapi-gitlab-dev deployment/gateway 9001:8000
+~~~
+
+In a second terminal:
+
+~~~bash
+# Verify that the gateway docs endpoint now responds through Kubernetes.
+$ curl -I http://localhost:9001/docs
+~~~
+
+### Result
+
+The dev deployment now works successfully on the local k3s cluster. The application images are published under a user-owned DockerHub namespace, the Deployment manifests use those image references, the broken Kompose-generated `/app` mounts were removed, and the gateway is reachable through Kubernetes via local port-forwarding.
+
+### Notes
+
+- Step 06 remains valid as the first Kubernetes deployment attempt and diagnosis step.
+- Step 07 is the corrective image-publication, redeployment, and runtime-hotfix step.
+- The old Docker Compose stack was stopped afterwards with `docker compose down` to avoid local port confusion with the Kubernetes validation flow.
+- The generated `*-env` ConfigMaps were kept; only the `*-cm0` `/app` mounts were removed.
+
+### Evidence
+
+~~~bash
+# DockerHub images successfully pushed
+$ docker push mayinx/fastapi-gitlab-gateway:dev1
+...
+dev1: digest: sha256:e3de0aa11789b15090a3bd725f0e742e573bac3137b5c22a8ebdf245385b6a6a size: 856
+
+$ docker push mayinx/fastapi-gitlab-users:dev1
+...
+dev1: digest: sha256:26f12ea405237ff942eab4d3a035250430af32f4c0ea3a1dc716281543befecf size: 856
+
+$ docker push mayinx/fastapi-gitlab-orders:dev1
+...
+dev1: digest: sha256:4e0a4dd91445fa7c99d39b127001b6b4533c050f61a5f5883bc17e72d41c0837 size: 856
+
+# Patched image references
+$ grep -R "image:" -n k8s/base/*deployment.yaml
+k8s/base/gateway-deployment.yaml:33:          image: mayinx/fastapi-gitlab-gateway:dev1
+k8s/base/orders-deployment.yaml:33:          image: mayinx/fastapi-gitlab-orders:dev1
+k8s/base/users-deployment.yaml:33:          image: mayinx/fastapi-gitlab-users:dev1
+
+# Successful rollout after image patching and /app mount hotfix
+$ kubectl rollout status deployment/gateway -n fastapi-gitlab-dev
+deployment "gateway" successfully rolled out
+
+$ kubectl rollout status deployment/users -n fastapi-gitlab-dev
+deployment "users" successfully rolled out
+
+$ kubectl rollout status deployment/orders -n fastapi-gitlab-dev
+deployment "orders" successfully rolled out
+
+# Clean runtime logs
+$ kubectl logs deployment/gateway -n fastapi-gitlab-dev --tail=100
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [7] using statreload
+INFO:     Started server process [9]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+
+$ kubectl logs deployment/users -n fastapi-gitlab-dev --tail=100
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [7] using statreload
+INFO:     Started server process [9]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+
+$ kubectl logs deployment/orders -n fastapi-gitlab-dev --tail=100
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [7] using statreload
+INFO:     Started server process [9]
+INFO:     Waiting for application startup.
+INFO:     Tortoise-ORM startup
+...
+INFO:     Application startup complete.
+
+# Successful Kubernetes access verification
+$ curl -I http://localhost:9001/docs
+HTTP/1.1 200 OK
+server: uvicorn
+content-type: text/html; charset=utf-8
+~~~
+
+
+
+
+----
+
  
-
-
-
-
-
-
-
-
 
 
 
@@ -635,3 +1076,23 @@ INFO Kubernetes file "k8s/base/users-deployment.yaml" created
 - [Kubernetes - Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 - [Kubernetes - Service](https://kubernetes.io/docs/concepts/services-networking/service/)
 - [Kubernetes - ConfigMaps](https://kubernetes.io/docs/concepts/configuration/configmap/)
+
+### Step 06 / First Kubernetes deployment attempt in dev namespace
+- [kubectl apply](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/)
+- [kubectl expose](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_expose/)
+- [Kubernetes - Service](https://kubernetes.io/docs/concepts/services-networking/service/)
+- [kubectl logs](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)
+- [kubectl port-forward](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/)
+- [Kubernetes - Container Images](https://kubernetes.io/docs/concepts/containers/images/)
+- [K3s - Import Images](https://docs.k3s.io/add-ons/import-images)
+
+### Step 07 / DockerHub publication, deployment hotfix, and successful dev rollout
+- [Docker Docs - `docker login`](https://docs.docker.com/reference/cli/docker/login/)
+- [Docker Docs - `docker image tag`](https://docs.docker.com/reference/cli/docker/image/tag/)
+- [Docker Docs - `docker image push`](https://docs.docker.com/reference/cli/docker/image/push/)
+- [Docker Docs - Push images to Docker Hub](https://docs.docker.com/docker-hub/repos/manage/hub-images/push/)
+- [kubectl rollout status](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_status/)
+- [kubectl logs](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)
+- [kubectl port-forward](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/)
+- [Kubernetes - ConfigMaps](https://kubernetes.io/docs/concepts/configuration/configmap/)
+- [Kompose - User Guide](https://kompose.io/user-guide/)

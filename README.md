@@ -1,3 +1,116 @@
+# FastAPI Microservices on Kubernetes with GitLab CI, DockerHub, and k3s
+
+Portfolio-oriented DevOps exam project based on an upstream FastAPI microservices application. The project demonstrates local runtime validation, GitLab CI smoke testing, Docker image publication to DockerHub, Kubernetes manifest generation from Docker Compose, and successful deployment to a local single-node k3s cluster.
+
+## Project goal
+
+Take an existing microservices-style FastAPI application and move it through a realistic DevOps delivery path:
+
+- validate the application locally with Docker Compose
+- prepare CI execution via a local GitLab shell runner
+- convert the Compose setup into Kubernetes manifests
+- patch and adapt the generated manifests for Kubernetes
+- publish application images to DockerHub
+- deploy and verify the application in a Kubernetes namespace on local k3s
+
+## Stack
+
+- **GitLab CI**
+- **Docker Engine**
+- **Docker Compose**
+- **DockerHub**
+- **Kubernetes**
+- **k3s**
+- **Kompose**
+- **FastAPI**
+- **kubectl**
+
+## Application overview
+
+The upstream application consists of 3 FastAPI-based services:
+
+- `gateway` - public API gateway, routing, auth/authz
+- `users` - user management and CRUD-style operations
+- `orders` - authenticated order creation and retrieval
+
+The gateway is the public entrypoint and communicates with `users` and `orders` internally.
+
+## DevOps scope implemented
+
+- Imported upstream GitHub repository into an own public GitLab project
+- Reused local GitLab shell runner for CI smoke execution
+- Validated local runtime with Docker Compose
+- Created project-specific Kubernetes namespaces for `dev`, `qa`, `staging`, and `prod`
+- Generated initial Kubernetes manifests from `docker-compose.yml` with Kompose
+- Added missing internal Kubernetes Services for `users` and `orders`
+- Published application images to a user-owned DockerHub namespace
+- Patched Deployment manifests to use those images
+- Removed broken Kompose-generated `/app` ConfigMap mounts that hid application code
+- Successfully deployed the application into `fastapi-gitlab-dev`
+- Verified gateway access through Kubernetes port-forwarding
+
+## Final deployment flow
+
+1. Upstream app imported into an own GitLab project
+2. Local Compose runtime validated
+3. Kubernetes namespaces prepared
+4. Initial manifests generated with Kompose
+5. Missing internal Services added
+6. Local images published to DockerHub
+7. Deployment manifests patched and hotfixed
+8. Application deployed successfully to `fastapi-gitlab-dev`
+9. Gateway verified via Kubernetes port-forward and HTTP check
+
+## What works
+
+- GitLab CI smoke pipeline runs successfully on the local shell runner
+- Docker Compose runtime works locally
+- Kubernetes namespaces for `dev`, `qa`, `staging`, `prod` exist
+- `gateway`, `users`, and `orders` deploy successfully on local k3s
+- Kubernetes internal service discovery works for `users` and `orders`
+- Gateway is reachable through Kubernetes port-forwarding
+- User-owned application images are available on DockerHub
+
+## Key engineering fixes
+
+This project included two realistic Kubernetes migration fixes:
+
+- **Image source fix**  
+  The first Kubernetes deployment failed because the generated Deployments referenced upstream image names that the local k3s cluster could not pull. The fix was to retag and publish the local images to a user-owned DockerHub namespace and patch the Deployment manifests accordingly.
+
+- **Kompose volume-mount fix**  
+  Kompose generated ConfigMap mounts onto `/app`, which hid application code already baked into the images. This caused Python import errors in `gateway` and `users`. The fix was to remove those `/app` ConfigMap mounts while keeping the generated env ConfigMaps.
+
+## Evidence
+
+Add or link screenshots / proof such as:
+
+- successful GitLab CI smoke pipeline
+- local Compose Swagger UI
+- `kubectl get all -n fastapi-gitlab-dev`
+- successful `curl -I http://localhost:9001/docs`
+- DockerHub image repositories
+
+## Documentation
+
+- [`RUNBOOK.md`](./RUNBOOK.md) - clean happy-path operator guide
+- [`IMPLEMENTATION.md`](./IMPLEMENTATION.md) - full implementation and troubleshooting log
+
+## Next steps
+
+- extend GitLab CI from smoke checks to automated build / push / deploy
+- package the final Kubernetes setup as Helm charts
+- add environment promotion flow for `qa`, `staging`, and `prod`
+- add manual production gate for `main`
+- add probes and cleaner Kubernetes health validation
+
+
+
+
+-----------
+
+
+
 # PROJET GITLAB DATASCIENTEST
 
 
