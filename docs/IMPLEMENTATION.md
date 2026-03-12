@@ -309,9 +309,85 @@ $ curl -s http://localhost:8001/openapi.json | head -c 300 && echo
 
 ---
 
+## Step 04 - Prepare the Kubernetes target environments
 
+### Rationale
 
----
+Before generating manifests or automating deployments, the cluster should expose the four required target environments: `dev`, `qa`, `staging`, and `prod`. Using Kubernetes namespaces for these environments keeps resources separated within the same cluster and gives the later deployment and Helm steps clear targets.
+
+Note: The local cluster already contained generic namespaces such as `dev`, `staging`, and `prod`. To avoid collisions with unrelated workloads, project-specific namespace names were used instead of reusing the generic ones.
+
+### Commands
+
+~~~bash
+# Check that the cluster is reachable and at least one node is ready.
+$ kubectl get nodes -o wide
+NAME                     STATUS   ROLES           AGE   VERSION  OS-IMAGE             CONTAINER-RUNTIME
+mayinx-ideapad-3-17aba7  Ready    control-plane   ...   ...      Ubuntu 24.04.3 LTS   containerd://2.1.5-k3s1  
+
+# Create the 4 required target namespaces in a project-specific and idempotent way 
+# (avoids collison + safe to rerun) 
+$ for env in dev qa staging prod; do
+  ns="fastapi-gitlab-$env"
+
+  # Create the namespace object locally as YAML first, then apply it to the cluster from stdin.
+  # --dry-run=client = do not create anything yet; only build the object locally
+  # -o yaml          = print that generated namespace object as YAML
+  # kubectl apply    = apply the generated YAML to the cluster
+  # -f -             = read that YAML not from a file path but from standard input (stdin)    
+  kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -
+
+  # Labels als Metadaten setzen:
+  # - environment=... beschreibt die Zielumgebung
+  # - app.kubernetes.io/part-of=... ordnet den Namespace dem Gesamtprojekt zu
+  kubectl label namespace "$ns" \
+    environment="$env" \
+    app.kubernetes.io/part-of=fastapi-gitlab-ci-k8s \
+    --overwrite
+ done
+namespace/fastapi-gitlab-dev created
+namespace/fastapi-gitlab-dev labeled
+namespace/fastapi-gitlab-qa created
+namespace/fastapi-gitlab-qa labeled
+namespace/fastapi-gitlab-staging created
+namespace/fastapi-gitlab-staging labeled
+namespace/fastapi-gitlab-prod created
+namespace/fastapi-gitlab-prod labeled
+~~~
+
+### Result
+
+The Kubernetes cluster is reachable, and the 4 required target environments (`dev`, `qa`, `staging`, `prod`) now exist as project-specific namespaces:
+- `fastapi-gitlab-dev`
+- `fastapi-gitlab-qa`
+- `fastapi-gitlab-staging`
+- `fastapi-gitlab-prod`
+
+ This establishes the deployment targets needed for the next steps: generating Kubernetes manifests from the Compose setup and preparing later environment-specific releases.
+
+ This avoides conflicts with already existing namespaces in the local cluster and establishes clear deployment targets needed for the next steps: 
+ - generating Kubernetes manifests from the Compose setup 
+ - preparing later environment-specific releases.
+
+### Notes
+
+- The namespace creation command is idempotent because it uses `--dry-run=client -o yaml | kubectl apply -f -`, which makes reruns safe.
+- At this stage, only the target environments are prepared. No application resources have been deployed into them yet.
+- If the later DockerHub repository is kept public, image pull secrets may not be needed initially. If it is private, a registry secret can be added per namespace in a later step.
+
+### Evidence
+
+~~~bash
+# Verify that all required namespaces now exist:
+$ kubectl get namespaces
+NAME                                 STATUS   AGE
+...
+fastapi-gitlab-dev                   Active   3s
+fastapi-gitlab-prod                  Active   2s
+fastapi-gitlab-qa                    Active   3s
+fastapi-gitlab-staging               Active   3s
+...
+~~~
 
 ## Sources
 
@@ -328,3 +404,8 @@ $ curl -s http://localhost:8001/openapi.json | head -c 300 && echo
 - [Docker Docs - `docker compose logs`](https://docs.docker.com/reference/cli/docker/compose/logs/)
 - [FastAPI - Metadata and Docs URLs (`/docs`, `/openapi.json`)](https://fastapi.tiangolo.com/tutorial/metadata/)
 - [DigitalOcean - How To Install and Use Docker Compose on Ubuntu](https://www.digitalocean.com/community/tutorials/how-to-install-and-use-docker-compose-on-ubuntu-22-04)
+
+### Step 04 / Kubernetes target namespaces
+- [Kubernetes - Namespaces](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)
+- [kubectl create namespace](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_namespace/)
+- [Kubernetes - Labels and Selectors](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/)

@@ -61,3 +61,7 @@ Result: We have a clean baseline:
 ## Step 2 - smoke test 
 
 ### Create gitlab ci 
+
+
+
+git commit -m "Create project-specific Kubernetes namespaces for exam environments"
