@@ -4,7 +4,6 @@ metadata:
   labels:
     io.kompose.service: users
   name: users
-  namespace: fastapi-gitlab-dev
 spec:
   ports:
   - port: 8000
@@ -12,5 +11,3 @@ spec:
     targetPort: 8000
   selector:
     io.kompose.service: users
-status:
-  loadBalancer: {}

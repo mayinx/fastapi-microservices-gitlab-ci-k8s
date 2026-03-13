@@ -372,3 +372,64 @@ helm lint charts/fastapi-gitlab
 - `charts/fastapi-gitlab/` exists
 - the chart `templates/` directory contains the copied working manifests
 - `helm lint charts/fastapi-gitlab` passes
+
+---
+
+## Step 09 - Render, install, and verify the Helm chart in QA
+
+### Prepare kubeconfig for Helm
+~~~bash
+mkdir -p ~/.kube
+kubectl config view --raw > ~/.kube/config
+chmod 600 ~/.kube/config
+export KUBECONFIG=~/.kube/config
+
+helm version
+kubectl cluster-info
+~~~
+
+### Prepare the chart templates for reusable installation
+~~~bash
+grep -R "namespace:" -n charts/fastapi-gitlab/templates
+
+sed -i '/^[[:space:]]*namespace: fastapi-gitlab-dev$/d' charts/fastapi-gitlab/templates/*.yaml
+sed -i '/^status:$/,$d' charts/fastapi-gitlab/templates/users-service.yaml
+sed -i '/^status:$/,$d' charts/fastapi-gitlab/templates/orders-service.yaml
+~~~
+
+### Render the chart locally
+~~~bash
+helm template fastapi-gitlab charts/fastapi-gitlab -n fastapi-gitlab-qa > /tmp/fastapi-gitlab-rendered.yaml
+grep -n "namespace:" /tmp/fastapi-gitlab-rendered.yaml | head -n 20
+head -n 120 /tmp/fastapi-gitlab-rendered.yaml
+~~~
+
+### Install the QA Helm release
+~~~bash
+helm install fastapi-gitlab-qa charts/fastapi-gitlab -n fastapi-gitlab-qa
+~~~
+
+### Verify rollout
+~~~bash
+kubectl get all -n fastapi-gitlab-qa
+kubectl rollout status deployment/gateway -n fastapi-gitlab-qa
+kubectl rollout status deployment/users -n fastapi-gitlab-qa
+kubectl rollout status deployment/orders -n fastapi-gitlab-qa
+~~~
+
+### Verify application access
+~~~bash
+kubectl port-forward -n fastapi-gitlab-qa deployment/gateway 9002:8000
+~~~
+
+In a second terminal:
+~~~bash
+curl -I http://localhost:9002/docs
+~~~
+
+### Success criteria
+- Helm can access the cluster
+- the chart renders without hardcoded `dev` namespace lines
+- `helm install` succeeds in `fastapi-gitlab-qa`
+- all 3 deployments are running in QA
+- `curl -I http://localhost:9002/docs` returns `200 OK`
