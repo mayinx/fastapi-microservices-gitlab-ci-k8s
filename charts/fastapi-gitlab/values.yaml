@@ -159,3 +159,28 @@ nodeSelector: {}
 tolerations: []
 
 affinity: {}
+
+### Added ###
+# Image settings for the public gateway service.
+# - repository = Docker registry/repository name without the tag
+# - tag        = image version/tag to deploy
+# - pullPolicy = Kubernetes image pull behavior
+gateway:
+  image:
+    repository: mayinx/fastapi-gitlab-gateway
+    tag: dev1
+    pullPolicy: Always
+
+# Image settings for the internal users service.
+users:
+  image:
+    repository: mayinx/fastapi-gitlab-users
+    tag: dev1
+    pullPolicy: Always
+
+# Image settings for the internal orders service.
+orders:
+  image:
+    repository: mayinx/fastapi-gitlab-orders
+    tag: dev1
+    pullPolicy: Always

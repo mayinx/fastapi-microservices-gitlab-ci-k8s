@@ -30,7 +30,15 @@ spec:
           envFrom:
             - configMapRef:
                 name: gateway--env
-          image: mayinx/fastapi-gitlab-gateway:dev1
+
+          # Build the full gateway image reference from Helm values:
+          # <repository>:<tag>
+          image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag }}"
+
+          # Tell Kubernetes when to pull the image.
+          # Here the value comes from values.yaml so it can be changed per environment or by CI.
+          imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
+
           name: gateway
           ports:
             - containerPort: 8000
