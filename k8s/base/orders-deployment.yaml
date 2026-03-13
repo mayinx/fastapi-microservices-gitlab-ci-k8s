@@ -30,5 +30,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: orders--env
-          image: mayinx/fastapi-gitlab-orders:dev1
+
+          # Build the full orders image reference from Helm values:
+          # <repository>:<tag>
+          image: "{{ .Values.orders.image.repository }}:{{ .Values.orders.image.tag }}"
+
+          # Tell Kubernetes when to pull the image.
+          imagePullPolicy: {{ .Values.orders.image.pullPolicy }}
+
           name: orders

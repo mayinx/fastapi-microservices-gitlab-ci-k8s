@@ -141,17 +141,17 @@ deploy_dev:
     # --install = create the release if it does not exist yet
     # --set     = override chart values for this CI run without editing values.yaml
     - echo "=== helm deploy dev ==="
-    - |
-      helm upgrade --install fastapi-gitlab-dev charts/fastapi-gitlab \
-        -n "$KUBE_NAMESPACE_DEV" \
-        --wait \
-        --atomic \
-        --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway" \
-        --set gateway.image.tag="$IMAGE_TAG" \
-        --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users" \
-        --set users.image.tag="$IMAGE_TAG" \
-        --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders" \
-        --set orders.image.tag="$IMAGE_TAG"
+    - >
+      helm upgrade --install fastapi-gitlab-dev charts/fastapi-gitlab
+      -n "$KUBE_NAMESPACE_DEV"
+      --wait
+      --atomic
+      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
+      --set gateway.image.tag="$IMAGE_TAG"
+      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
+      --set users.image.tag="$IMAGE_TAG"
+      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
+      --set orders.image.tag="$IMAGE_TAG"
 
     # Verify that all 3 deployments rolled out successfully.
     - echo "=== verify dev rollout ==="
@@ -179,17 +179,17 @@ deploy_qa:
     - export KUBECONFIG=~/.kube/config
 
     - echo "=== helm deploy qa ==="
-    - |
-      helm upgrade --install fastapi-gitlab-qa charts/fastapi-gitlab \
-        -n "$KUBE_NAMESPACE_QA" \
-        --wait \
-        --atomic \        
-        --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway" \
-        --set gateway.image.tag="$IMAGE_TAG" \
-        --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users" \
-        --set users.image.tag="$IMAGE_TAG" \
-        --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders" \
-        --set orders.image.tag="$IMAGE_TAG"
+    - >
+      helm upgrade --install fastapi-gitlab-qa charts/fastapi-gitlab
+      -n "$KUBE_NAMESPACE_QA"
+      --wait
+      --atomic
+      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
+      --set gateway.image.tag="$IMAGE_TAG"
+      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
+      --set users.image.tag="$IMAGE_TAG"
+      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
+      --set orders.image.tag="$IMAGE_TAG"
 
     - echo "=== verify qa rollout ==="
     - kubectl rollout status deployment/gateway -n "$KUBE_NAMESPACE_QA"
@@ -216,17 +216,17 @@ deploy_staging:
     - export KUBECONFIG=~/.kube/config
 
     - echo "=== helm deploy staging ==="
-    - |
-      helm upgrade --install fastapi-gitlab-staging charts/fastapi-gitlab \
-        -n "$KUBE_NAMESPACE_STAGING" \
-        --wait \
-        --atomic \        
-        --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway" \
-        --set gateway.image.tag="$IMAGE_TAG" \
-        --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users" \
-        --set users.image.tag="$IMAGE_TAG" \
-        --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders" \
-        --set orders.image.tag="$IMAGE_TAG"
+    - >
+      helm upgrade --install fastapi-gitlab-staging charts/fastapi-gitlab
+      -n "$KUBE_NAMESPACE_STAGING"
+      --wait
+      --atomic
+      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
+      --set gateway.image.tag="$IMAGE_TAG"
+      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
+      --set users.image.tag="$IMAGE_TAG"
+      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
+      --set orders.image.tag="$IMAGE_TAG"
 
     - echo "=== verify staging rollout ==="
     - kubectl rollout status deployment/gateway -n "$KUBE_NAMESPACE_STAGING"
@@ -254,14 +254,17 @@ deploy_prod:
     - export KUBECONFIG=~/.kube/config
 
     - echo "=== helm deploy prod ==="
-    - helm upgrade --install fastapi-gitlab-prod charts/fastapi-gitlab \
-        -n "$KUBE_NAMESPACE_PROD" \
-        --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway" \
-        --set gateway.image.tag="$IMAGE_TAG" \
-        --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users" \
-        --set users.image.tag="$IMAGE_TAG" \
-        --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders" \
-        --set orders.image.tag="$IMAGE_TAG"
+    - >
+      helm upgrade --install fastapi-gitlab-prod charts/fastapi-gitlab
+      -n "$KUBE_NAMESPACE_PROD"
+      --wait
+      --atomic
+      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
+      --set gateway.image.tag="$IMAGE_TAG"
+      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
+      --set users.image.tag="$IMAGE_TAG"
+      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
+      --set orders.image.tag="$IMAGE_TAG"
 
     - echo "=== verify prod rollout ==="
     - kubectl rollout status deployment/gateway -n "$KUBE_NAMESPACE_PROD"

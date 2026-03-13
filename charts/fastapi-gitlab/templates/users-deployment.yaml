@@ -30,11 +30,6 @@ spec:
           envFrom:
             - configMapRef:
                 name: users--env
-                
-                # Build the full users image reference from Helm values:
-                # <repository>:<tag>
-                image: "{{ .Values.users.image.repository }}:{{ .Values.users.image.tag }}"
-
-                # Tell Kubernetes when to pull the image.
-                imagePullPolicy: {{ .Values.users.image.pullPolicy }}
+          image: "{{ .Values.users.image.repository }}:{{ .Values.users.image.tag }}"
+          imagePullPolicy: {{ .Values.users.image.pullPolicy }}
           name: users
