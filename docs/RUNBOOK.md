@@ -1,6 +1,24 @@
-# Runbook - GitLab CI / Kubernetes exam project
+# 🧭 Runbook (TL;DR): FastAPI Microservices CI/CD Pipeline with GitLab, Docker Hub, k3s, and Helm
 
-Short operational runbook for the FastAPI microservices GitLab CI/Kubernetes project.
+> ## 👤 About
+> This operational runbook is the short, command-first version of the project setup, excecution and verification flow.  
+> It’s meant as a quick reference for reruns without the long-form diary.  
+> For the full narrative log, see: **[docs/IMPLEMENTATION.md](IMPLEMENTATION.md)**.
+
+---
+
+## 📌 Index (top-level)
+
+- [**Step 01 - Import upstream repo and prepare local working copy**](#step-01---import-upstream-repo-and-prepare-local-working-copy)
+- [**Step 02 - Run initial CI smoke test on the local shell runner**](#step-02---run-initial-ci-smoke-test-on-the-local-shell-runner)
+- [**Step 03 - Validate the local microservices stack with Docker Compose**](#step-03---validate-the-local-microservices-stack-with-docker-compose)
+- [**Step 04 - Prepare project-specific Kubernetes target environments**](#step-04---prepare-project-specific-kubernetes-target-environments)
+- [**Step 05 - Generate initial Kubernetes manifests from Compose with Kompose**](#step-05---generate-initial-kubernetes-manifests-from-compose-with-kompose)
+- [**Step 06 - Prepare the Kubernetes manifests for the first successful dev deployment**](#step-06---prepare-the-kubernetes-manifests-for-the-first-successful-dev-deployment)
+- [**Step 07 - Deploy the corrected manifests to dev and verify the successful Kubernetes runtime**](#step-07---deploy-the-corrected-manifests-to-dev-and-verify-the-successful-kubernetes-runtime)
+- [**Step 08 - Scaffold a minimal Helm chart from the working manifests**](#step-08---scaffold-a-minimal-helm-chart-from-the-working-manifests)
+- [**Step 09 - Render, install, and verify the Helm chart in QA**](#step-09---render-install-and-verify-the-helm-chart-in-qa)
+- [**Step 10 - Parameterize the Helm chart and automate build, push, and multi-environment deployment with GitLab CI**](#step-10---parameterize-the-helm-chart-and-automate-build-push-and-multi-environment-deployment-with-gitlab-ci)
 
 ---
 
@@ -165,16 +183,6 @@ kubectl get namespaces --show-labels
 
 ---
 
-## Current status
-- upstream repo imported into own public GitLab project
-- local Git workflow prepared (`origin` + `upstream`)
-- initial CI smoke test passed on the local shell runner
-- local Docker Compose runtime validated
-- project-specific Kubernetes target namespaces created
-
-
----
-
 ## Step 05 - Generate initial Kubernetes manifests from Compose with Kompose
 
 ~~~bash
@@ -205,11 +213,18 @@ tree k8s/base
 
 ---
 
-## Step 06 - Bootstrap Kubernetes objects and generate the missing internal Services
+## Step 06 - Prepare the Kubernetes manifests for the first successful dev deployment
+
+
+### Apply the generated base manifests once to create the existing baseline objects
 
 ~~~bash
 kubectl apply -n fastapi-gitlab-dev -f k8s/base
+~~~
 
+### Generate the missing internal Service manifests
+
+~~~bash
 kubectl expose deployment users \
   --name=users \
   --port=8000 \
@@ -225,27 +240,10 @@ kubectl expose deployment orders \
   --dry-run=client \
   -o yaml \
   -n fastapi-gitlab-dev > k8s/base/orders-service.yaml
-
-kubectl apply -n fastapi-gitlab-dev \
-  -f k8s/base/users-service.yaml \
-  -f k8s/base/orders-service.yaml
 ~~~
 
-### Verify
-~~~bash
-kubectl get services -n fastapi-gitlab-dev
-~~~
+### Publish the locally built images to Docker Hub
 
-Expected services:
-- `gateway`
-- `users`
-- `orders`
-
----
-
-## Step 07 - Publish images, patch manifests, apply the hotfix, and verify the successful dev deployment
-
-### Publish images to DockerHub
 ~~~bash
 docker login
 
@@ -258,33 +256,112 @@ docker push mayinx/fastapi-gitlab-users:dev1
 docker push mayinx/fastapi-gitlab-orders:dev1
 ~~~
 
-### Patch the image references in the Deployment manifests
-~~~bash
-sed -i 's#image: baranbartu/k-api-gateway:latest#image: mayinx/fastapi-gitlab-gateway:dev1#' k8s/base/gateway-deployment.yaml
-sed -i 's#image: baranbartu/k-users:latest#image: mayinx/fastapi-gitlab-users:dev1#' k8s/base/users-deployment.yaml
-sed -i 's#image: baranbartu/k-orders:latest#image: mayinx/fastapi-gitlab-orders:dev1#' k8s/base/orders-deployment.yaml
+### Correct the 3 Deployment manifests
 
-grep -R "image:" -n k8s/base/*deployment.yaml
+Open and edit these files:
+
+- `k8s/base/gateway-deployment.yaml`
+- `k8s/base/users-deployment.yaml`
+- `k8s/base/orders-deployment.yaml`
+
+#### 1) Replace the incorrect image references
+
+In `k8s/base/gateway-deployment.yaml`:
+
+~~~yaml
+image: baranbartu/k-api-gateway:latest
 ~~~
 
-### Remove the broken Kompose-generated `/app` ConfigMap mounts
-~~~bash
-cp k8s/base/gateway-deployment.yaml k8s/base/gateway-deployment.yaml.bak
-cp k8s/base/users-deployment.yaml k8s/base/users-deployment.yaml.bak
-cp k8s/base/orders-deployment.yaml k8s/base/orders-deployment.yaml.bak
+becomes:
 
-sed -i '38,45d' k8s/base/gateway-deployment.yaml
-sed -i '35,42d' k8s/base/users-deployment.yaml
-sed -i '35,42d' k8s/base/orders-deployment.yaml
+~~~yaml
+image: mayinx/fastapi-gitlab-gateway:dev1
 ~~~
 
-### Redeploy and verify rollout
+In `k8s/base/users-deployment.yaml`:
+
+~~~yaml
+image: baranbartu/k-users:latest
+~~~
+
+becomes:
+
+~~~yaml
+image: mayinx/fastapi-gitlab-users:dev1
+~~~
+
+In `k8s/base/orders-deployment.yaml`:
+
+~~~yaml
+image: baranbartu/k-orders:latest
+~~~
+
+becomes:
+
+~~~yaml
+image: mayinx/fastapi-gitlab-orders:dev1
+~~~
+
+#### 2) Remove the broken `/app` ConfigMap mounts
+
+In each of the 3 Deployment files:
+
+- keep the envFrom section that references the corresponding `*-env` ConfigMap
+- remove the `volumeMounts` block that mounts `/app`
+- remove the matching top-level `volumes` block that references the corresponding `*-cm0` ConfigMap
+
+Representative example of what must be removed:
+
+~~~yaml
+volumeMounts:
+  - mountPath: /app
+    name: gateway-cm0
+~~~
+
+and:
+
+~~~yaml
+volumes:
+  - configMap:
+      name: gateway-cm0
+    name: gateway-cm0
+~~~
+
+#### Verify the corrected manifests before deployment
+
 ~~~bash
 kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/users-service.yaml \
+  -f k8s/base/orders-service.yaml
+
+grep -R "image:" -n k8s/base/*deployment.yaml
+grep -R "cm0" -n k8s/base/*deployment.yaml
+~~~
+
+### Success criteria
+
+- `users-service.yaml` and `orders-service.yaml` exist
+- all 3 Deployment files point to `mayinx/...:dev1`
+- `grep -R "cm0" -n k8s/base/*deployment.yaml` returns no output
+
+---
+
+## Step 07 - Deploy the corrected manifests to dev and verify the successful Kubernetes runtime
+
+### Apply the corrected Services and Deployments
+
+~~~bash
+kubectl apply -n fastapi-gitlab-dev \
+  -f k8s/base/users-service.yaml \
+  -f k8s/base/orders-service.yaml \
   -f k8s/base/gateway-deployment.yaml \
   -f k8s/base/users-deployment.yaml \
   -f k8s/base/orders-deployment.yaml
+~~~
 
+### Verify rollout and runtime logs
+
+~~~bash
 kubectl rollout status deployment/gateway -n fastapi-gitlab-dev
 kubectl rollout status deployment/users -n fastapi-gitlab-dev
 kubectl rollout status deployment/orders -n fastapi-gitlab-dev
@@ -294,25 +371,53 @@ kubectl logs deployment/users -n fastapi-gitlab-dev --tail=100
 kubectl logs deployment/orders -n fastapi-gitlab-dev --tail=100
 ~~~
 
-### Verify Kubernetes access
+### Verify Kubernetes access through the gateway
+
 ~~~bash
 kubectl port-forward -n fastapi-gitlab-dev deployment/gateway 9001:8000
 ~~~
 
 In a second terminal:
+
 ~~~bash
 curl -I http://localhost:9001/docs
 ~~~
 
-### Cleanup
+
+### Verify authenticated API interaction
+
+~~~bash
+curl -s \
+  -H "Content-Type: application/json" \
+  -X POST \
+  -d '{"username":"admin","password":"a"}' \
+  http://localhost:9001/api/login
+~~~
+
+Then use the returned token:
+
+~~~bash
+curl -s \
+  -H "Authorization: Bearer <PASTE_TOKEN_HERE>" \
+  http://localhost:9001/api/users
+~~~
+
+
+### Cleanup local Compose stack
+
 ~~~bash
 docker compose down
 ~~~
 
 ### Success criteria
+
 - all 3 Deployments roll out successfully
-- `gateway`, `users`, and `orders` log clean startup
+
+- `gateway`, `users`, and `orders` show clean startup logs
+
 - `curl -I http://localhost:9001/docs` returns `200 OK`
+
+- the old local Compose stack is stopped to avoid later port confusion
 
 ---
 
@@ -436,32 +541,127 @@ curl -I http://localhost:9002/docs
 
 ---
 
-## Step 10 - Automate build, push, and multi-environment Helm deployment with GitLab CI
+## Step 10 - Parameterize the Helm chart and automate build, push, and multi-environment deployment with GitLab CI
 
-### Required GitLab CI/CD variables
-Create these in the GitLab project settings:
+### Create the required GitLab CI/CD variables
+
+Create these variables in the GitLab project settings:
 
 - `DOCKERHUB_USERNAME`
 - `DOCKERHUB_TOKEN`
 - `KUBE_CONFIG`
   - type: **File**
-  - value: working kubeconfig content from the local k3s setup
+  - value: the working kubeconfig content from the local k3s setup
 
-### Pipeline behavior
-- `smoke` validates the repo/tooling baseline
-- `build` builds the 3 Docker images
-- `push` pushes the images to Docker Hub
-- `deploy_dev` deploys automatically to `fastapi-gitlab-dev`
-- `deploy_qa` deploys automatically to `fastapi-gitlab-qa`
-- `deploy_staging` deploys automatically to `fastapi-gitlab-staging`
-- `deploy_prod` is **manual** and deploys to `fastapi-gitlab-prod`
+### Parameterize the Helm chart for CI-driven image injection
 
-### Verify pipeline success
-- check GitLab pipeline graph
-- check GitLab jobs list
+#### Extend `charts/fastapi-gitlab/values.yaml`
+
+Append these image blocks near the end of `charts/fastapi-gitlab/values.yaml`:
+
+~~~yaml
+gateway:
+  image:
+    repository: mayinx/fastapi-gitlab-gateway
+    tag: dev1
+    pullPolicy: Always
+
+users:
+  image:
+    repository: mayinx/fastapi-gitlab-users
+    tag: dev1
+    pullPolicy: Always
+
+orders:
+  image:
+    repository: mayinx/fastapi-gitlab-orders
+    tag: dev1
+    pullPolicy: Always
+~~~
+
+#### Replace the static image lines in the 3 Helm Deployment templates
+
+In:
+
+- `charts/fastapi-gitlab/templates/gateway-deployment.yaml`
+- `charts/fastapi-gitlab/templates/users-deployment.yaml`
+- `charts/fastapi-gitlab/templates/orders-deployment.yaml`
+
+replace the fixed image section
+
+~~~yaml
+image: mayinx/fastapi-gitlab-...:dev1
+imagePullPolicy: Always
+~~~
+
+with the values-driven form:
+
+~~~yaml
+image: "{{ .Values.<service>.image.repository }}:{{ .Values.<service>.image.tag }}"
+imagePullPolicy: {{ .Values.<service>.image.pullPolicy }}
+~~~
+
+Use the correct value path per file:
+
+- gateway: `.Values.gateway.image.*`
+- users: `.Values.users.image.*`
+- orders: `.Values.orders.image.*`
+
+### Verify the parameterized chart before wiring it into CI
+
+~~~bash
+helm lint charts/fastapi-gitlab
+
+helm template fastapi-gitlab charts/fastapi-gitlab -n fastapi-gitlab-dev > /tmp/fastapi-gitlab-final-rendered.yaml
+
+head -n 120 /tmp/fastapi-gitlab-final-rendered.yaml
+~~~
+
+### Replace `.gitlab-ci.yml` with the final multi-stage pipeline
+
+The final pipeline should implement this flow:
+
+- `smoke`
+- `build`
+- `push`
+- `deploy_dev`
+- `deploy_qa`
+- `deploy_staging`
+- `deploy_prod`
+
+It should:
+- build the 3 service images with `$CI_COMMIT_SHORT_SHA` as tag
+- push those images to Docker Hub
+- deploy the Helm chart automatically to:
+  - `fastapi-gitlab-dev`
+  - `fastapi-gitlab-qa`
+  - `fastapi-gitlab-staging`
+- keep `deploy_prod` manual on `main`
+
+### Commit and push the final automation setup
+
+~~~bash
+git add charts/fastapi-gitlab/values.yaml \
+        charts/fastapi-gitlab/templates/ \
+        .gitlab-ci.yml
+
+git commit -m "Automate Docker build/push and Helm deployment with GitLab CI"
+git push origin main
+~~~
+
+### Verify pipeline success in GitLab
+
+- confirm that the pipeline stages succeed in order:
+  - `smoke`
+  - `build`
+  - `push`
+  - `deploy_dev`
+  - `deploy_qa`
+  - `deploy_staging`
 - manually trigger `deploy_prod` on `main`
 
 ### Verify Kubernetes releases
+
 ~~~bash
 kubectl get all -n fastapi-gitlab-dev
 kubectl get all -n fastapi-gitlab-qa
@@ -472,6 +672,7 @@ helm list -A
 ~~~
 
 ### Verify local runtime access
+
 ~~~bash
 kubectl port-forward -n fastapi-gitlab-dev deployment/gateway 9001:8000
 kubectl port-forward -n fastapi-gitlab-qa deployment/gateway 9002:8000
@@ -487,5 +688,14 @@ curl -I http://localhost:9002/docs
 curl -I http://localhost:9003/docs
 curl -I http://localhost:9004/docs
 ~~~
+
+### Success criteria
+
+- the Helm chart is parameterized for dynamic image injection
+- the final `.gitlab-ci.yml` is pushed to GitLab
+- the pipeline builds and pushes commit-tagged images
+- `dev`, `qa`, and `staging` deploy automatically
+- `prod` deploys manually
+- all 4 environments respond successfully on their forwarded local ports
 
 ---

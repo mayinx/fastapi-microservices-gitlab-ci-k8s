@@ -1,8 +1,9 @@
 # 🧱 Implementation Log: FastAPI Microservices CI/CD Pipeline with GitLab, Docker Hub, k3s, and Helm
 
 > ## 👤 About
-> This document is the implementation log ("build diary") for a **FastAPI Microservices CI/CD Pipeline with GitLab, Docker Hub, k3s, and Helm**.  
-> For a "TL;DR command checklist and quick setup guide", see: **[docs/RUNBOOK.md](RUNBOOK.md)**.
+> This document is the implementation log and detailed project build diary for a **FastAPI Microservices CI/CD Pipeline with GitLab, Docker Hub, k3s, and Helm**.  
+> It records the full implementation path, including key decisions, corrections, verification steps, and captured evidence.  
+> For a shorter, reproducible "TL;DR command checklist and quick setup guide", see: **[docs/RUNBOOK.md](RUNBOOK.md)**.
 
 ---
 
@@ -17,7 +18,7 @@
 - [**Step 04 - Prepare the Kubernetes target environments**](#step-04---prepare-the-kubernetes-target-environments)
 - [**Step 05 - Generate initial Kubernetes manifests from `docker-compose.yml` with Kompose**](#step-05---generate-initial-kubernetes-manifests-from-docker-composeyml-with-kompose)
 - [**Step 06 - Complete the missing internal Services and perform the first Kubernetes deployment attempt in `fastapi-gitlab-dev`**](#step-06---complete-the-missing-internal-services-and-perform-the-first-kubernetes-deployment-attempt-in-fastapi-gitlab-dev)
-- [**Step 07 - Publish user-owned images to DockerHub, hotfix the generated Deployments, and validate the successful dev deployment**](#step-07---publish-user-owned-images-to-dockerhub-hotfix-the-generated-deployments-and-validate-the-successful-dev-deployment)
+- [**Step 07 - Publish user-owned images to DockerHub, hotfix the generated Deployment manifests, and validate the successful dev deployment**](#step-07---publish-user-owned-images-to-dockerhub-fix-the-generated-deployment-manifests-and-validate-the-successful-dev-deployment)
 - [**Step 08 - Scaffold a minimal Helm chart from the working Kubernetes manifest snapshot**](#step-08---scaffold-a-minimal-helm-chart-from-the-working-kubernetes-manifest-snapshot)
 - [**Step 09 - Render, install, and validate the Helm chart in `fastapi-gitlab-qa`**](#step-09---render-install-and-validate-the-helm-chart-in-fastapi-gitlab-qa)
 - [**Step 10 - Parameterize the Helm chart and automate image build, Docker Hub push, and multi-environment Helm deployment with GitLab CI**](#step-10---parameterize-the-helm-chart-and-automate-image-build-docker-hub-push-and-multi-environment-helm-deployment-with-gitlab-ci)
@@ -409,7 +410,7 @@ $ curl -s http://localhost:8001/openapi.json | head -c 300 && echo
 ...
 ~~~
 
-![FastAPI gateway docs reachable locally](./evidence/[2026-03-11]-FastAPI-Swagger-UI.png)
+![FastAPI gateway docs reachable locally](./evidence/[2026-03-11]-FastAPI-Swagger-UI_8001_compose.png)
 *FastAPI Swagger UI reachable at `http://localhost:8001/docs`, confirming that the gateway is accessible after the local Compose startup.*
 
 ---
@@ -859,7 +860,7 @@ Events:
 
 ---
 
-## Step 07 - Publish user-owned images to DockerHub, manually correct the generated Deployment manifests, and validate the successful dev deployment
+## Step 07 - Publish user-owned images to DockerHub, fix the generated Deployment manifests, and validate the successful dev deployment
 
 ### Rationale
 
@@ -1168,10 +1169,60 @@ server: uvicorn
 content-type: text/html; charset=utf-8
 ~~~
 
+![FastAPI gateway docs reachable through Kubernetes](./evidence/[2026-03-16]-FastAPI-Swagger-UI_9001_k8s.png)
+*FastAPI Swagger UI reachable at `http://localhost:9001/docs`, confirming that the gateway is accessible through the Kubernetes deployment.*
+
+
+### Verify authenticated API interaction through the Kubernetes deployment
+
+To validate not only reachability but also functionally, we issue API calls to prove the gateway can process a login request and that an authenticated endpoint behind the gateway responds successfully:
+
+~~~bash
+# 1) Request a JWT access token through the gateway login endpoint.
+$ curl -s \
+  -H "Content-Type: application/json" \
+  -X POST \
+  -d '{"username":"admin","password":"a"}' \
+  http://localhost:9001/api/login
+{"access_token":"<redacted-token>","token_type":"bearer"}
+
+# 2) Use that token to call a protected endpoint through the same gateway.
+$ curl -s \
+  -H "Authorization: Bearer <redacted-token>" \
+  http://localhost:9001/api/users
+[
+  {
+    "id": 1,
+    "username": "admin",
+    "email": "admin@baran.com",
+    "full_name": "Admin Admin",
+    "user_type": "admin",
+    "hashed_password": "...",
+    "created_by": 1
+  },
+  {
+    "id": 2,
+    "username": "baranbartu",
+    "email": "baran@baran.com",
+    "full_name": "Baran Bartu Demirci",
+    "user_type": "default",
+    "hashed_password": "...",
+    "created_by": 1
+  }
+  ...
+]
+~~~
+
+This proves:
+- the gateway is reachable through Kubernetes
+- authentication via `/api/login` works
+- authenticated API access via `/api/users` works through the Kubernetes deployment
+
 This is the final functional proof for the dev deployment in this step:
 - the Pods are running
 - the services start cleanly
-- and the gateway is reachable through Kubernetes
+- the gateway is reachable through Kubernetes
+- authenticated API interaction works through the deployment
 
 ### Result
 
@@ -1695,7 +1746,6 @@ The following manual chart adjustments are necessary:
 > [!NOTE]
 > This is the key preparation step that made GitLab CI deployment-ready. Without it, the chart would still deploy fixed image tags instead of the freshly built images from the current pipeline run.
 
-
 ### Manual chart adjustment 1 - extend `charts/fastapi-gitlab/values.yaml`
 
 The default `values.yaml` created by `helm create` did not yet contain service-specific image settings for the 3 microservices.  
@@ -1752,7 +1802,6 @@ image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag }}"
 # Tell Kubernetes when to pull the image.
 imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
 ~~~ 
-
 
 **Why this is necessary:**
 
@@ -1858,9 +1907,7 @@ This keeps the chart reusable while allowing each pipeline run to deploy the exa
 
 ##### What `--set` does in the Helm deploy commands 
 
-The deploy commands use multiple `--set ...` flags to override specific Helm values for that one CI run, without editing `values.yaml` manually.
-
-In this project, that means:
+The deploy commands use multiple `--set ...` flags to override specific Helm values for that one CI run, without editing `values.yaml` manually; effects:
 
 - the chart keeps a reusable default structure in `values.yaml`
 - the pipeline injects the current Docker Hub repositories
@@ -1948,6 +1995,21 @@ The GitLab CI pipeline now completes successfully on the local self-managed runn
 
 ![GitLab CI successful pipeline jobs list](./evidence/[2026-03-13]-GitLab-CI-Successful-Pipeline-02.png)
 *Jobs list showing successful completion of the automated stages, including the manual production deployment.*
+
+#### Docker Hub publication proof
+
+The 3 application images produced for this project were published to the user-owned Docker Hub namespace `mayinx`.
+
+**Direct public repository links:**
+- `https://hub.docker.com/r/mayinx/fastapi-gitlab-gateway`
+- `https://hub.docker.com/r/mayinx/fastapi-gitlab-users`
+- `https://hub.docker.com/r/mayinx/fastapi-gitlab-orders`
+
+![Docker Hub repository list](./evidence/[2026-03-16]-DockerHub_Repolist-Dashboard.png)
+*Docker Hub repository overview for the `mayinx` namespace, showing the published project images.*
+
+![Docker Hub example repository page](./evidence/[2026-03-16]-DockerHub_Example-Repo-Gateway.png)
+*Example public Docker Hub repository page for `mayinx/fastapi-gitlab-gateway`.*
 
 #### Kubernetes deployment verification
 
@@ -2110,7 +2172,7 @@ $ tree -a -I '.git' -L 3
 ├── docker-compose.yml
 ├── docs
 │   ├── evidence
-│   │   ├── [2026-03-11]-FastAPI-Swagger-UI.png
+│   │   ├── [2026-03-11]-FastAPI-Swagger-UI_8001_compose.png
 │   │   ├── [2026-03-11]-GitLab-CI-Successful-Smoke-Test-Pipeline.png
 │   │   ├── [2026-03-13]-GitLab-CI-Successful-Pipeline-01.png
 │   │   └── [2026-03-13]-GitLab-CI-Successful-Pipeline-02.png
