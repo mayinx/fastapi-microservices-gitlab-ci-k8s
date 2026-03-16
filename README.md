@@ -61,6 +61,110 @@ The gateway is the public entrypoint and communicates with `users` and `orders` 
 8. Application deployed successfully to `fastapi-gitlab-dev`
 9. Gateway verified via Kubernetes port-forward and HTTP check
 
+### Final project structure 
+
+~~~bash
+├── charts
+│   └── fastapi-gitlab
+│       ├── charts
+│       ├── Chart.yaml
+│       ├── templates
+│       │   ├── gateway-deployment.yaml
+│       │   ├── gateway--env-configmap.yaml
+│       │   ├── gateway-service.yaml
+│       │   ├── _helpers.tpl
+│       │   ├── orders-deployment.yaml
+│       │   ├── orders--env-configmap.yaml
+│       │   ├── orders-service.yaml
+│       │   ├── users-deployment.yaml
+│       │   ├── users--env-configmap.yaml
+│       │   └── users-service.yaml
+│       └── values.yaml
+├── diagram.png
+├── docker-compose.yml
+├── docs
+│   ├── evidence
+│   │   ├── [2026-03-11]-FastAPI-Swagger-UI.png
+│   │   ├── [2026-03-11]-GitLab-CI-Successful-Smoke-Test-Pipeline.png
+│   │   ├── [2026-03-13]-GitLab-CI-Successful-Pipeline-01.png
+│   │   └── [2026-03-13]-GitLab-CI-Successful-Pipeline-02.png
+│   ├── IMPLEMENTATION.md
+│   ├── _private
+│   │   └── notes.md
+│   └── RUNBOOK.md
+├── docs.png
+├── gateway
+│   ├── auth.py
+│   ├── conf.py
+│   ├── core.py
+│   ├── datastructures
+│   │   ├── orders.py
+│   │   └── users.py
+│   ├── Dockerfile
+│   ├── exceptions.py
+│   ├── __init__.py
+│   ├── main.py
+│   ├── network.py
+│   ├── post_processing.py
+│   └── requirements.txt
+├── k8s
+│   ├── base
+│   │   ├── gateway-cm0-configmap.yaml
+│   │   ├── gateway-deployment.yaml
+│   │   ├── gateway-deployment.yaml.bak
+│   │   ├── gateway--env-configmap.yaml
+│   │   ├── gateway-service.yaml
+│   │   ├── orders-cm0-configmap.yaml
+│   │   ├── orders-deployment.yaml
+│   │   ├── orders-deployment.yaml.bak
+│   │   ├── orders--env-configmap.yaml
+│   │   ├── orders-service.yaml
+│   │   ├── users-cm0-configmap.yaml
+│   │   ├── users-deployment.yaml
+│   │   ├── users-deployment.yaml.bak
+│   │   ├── users--env-configmap.yaml
+│   │   └── users-service.yaml
+│   └── final-dev-snapshot
+│       ├── gateway-deployment.yaml
+│       ├── gateway--env-configmap.yaml
+│       ├── gateway-service.yaml
+│       ├── orders-deployment.yaml
+│       ├── orders--env-configmap.yaml
+│       ├── orders-service.yaml
+│       ├── users-deployment.yaml
+│       ├── users--env-configmap.yaml
+│       └── users-service.yaml
+├── orders
+│   ├── Dockerfile
+│   ├── init_db.py
+│   ├── __init__.py
+│   ├── main.py
+│   ├── models.py
+│   └── requirements.txt
+├── README.md
+└── users
+    ├── auth.py
+    ├── datastructures.py
+    ├── Dockerfile
+    ├── fake
+    │   ├── db.py
+    │   ├── __init__.py
+    │   └── users.json
+    ├── __init__.py
+    ├── main.py
+    ├── requirements.txt
+    └── tests
+        ├── auth.py
+        ├── fake_db.py
+        └── __init__.py
+~~~
+
+The final solution now centers around 4 main building blocks:
+- the original application source (`gateway`, `users`, `orders`) 
+- the generated Kubernetes baseline (`k8s/base`) 
+- the Helm packaging layer (`charts/fastapi-gitlab`) 
+- the GitLab CI/CD automation entrypoint (`.gitlab-ci.yml`) 
+
 ## What works
 
 - GitLab CI smoke pipeline runs successfully on the local shell runner
@@ -96,13 +200,7 @@ Add or link screenshots / proof such as:
 - [`RUNBOOK.md`](./RUNBOOK.md) - clean happy-path operator guide
 - [`IMPLEMENTATION.md`](./IMPLEMENTATION.md) - full implementation and troubleshooting log
 
-## Next steps
 
-- extend GitLab CI from smoke checks to automated build / push / deploy
-- package the final Kubernetes setup as Helm charts
-- add environment promotion flow for `qa`, `staging`, and `prod`
-- add manual production gate for `main`
-- add probes and cleaner Kubernetes health validation
 
 
 

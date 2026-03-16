@@ -433,3 +433,59 @@ curl -I http://localhost:9002/docs
 - `helm install` succeeds in `fastapi-gitlab-qa`
 - all 3 deployments are running in QA
 - `curl -I http://localhost:9002/docs` returns `200 OK`
+
+---
+
+## Step 10 - Automate build, push, and multi-environment Helm deployment with GitLab CI
+
+### Required GitLab CI/CD variables
+Create these in the GitLab project settings:
+
+- `DOCKERHUB_USERNAME`
+- `DOCKERHUB_TOKEN`
+- `KUBE_CONFIG`
+  - type: **File**
+  - value: working kubeconfig content from the local k3s setup
+
+### Pipeline behavior
+- `smoke` validates the repo/tooling baseline
+- `build` builds the 3 Docker images
+- `push` pushes the images to Docker Hub
+- `deploy_dev` deploys automatically to `fastapi-gitlab-dev`
+- `deploy_qa` deploys automatically to `fastapi-gitlab-qa`
+- `deploy_staging` deploys automatically to `fastapi-gitlab-staging`
+- `deploy_prod` is **manual** and deploys to `fastapi-gitlab-prod`
+
+### Verify pipeline success
+- check GitLab pipeline graph
+- check GitLab jobs list
+- manually trigger `deploy_prod` on `main`
+
+### Verify Kubernetes releases
+~~~bash
+kubectl get all -n fastapi-gitlab-dev
+kubectl get all -n fastapi-gitlab-qa
+kubectl get all -n fastapi-gitlab-staging
+kubectl get all -n fastapi-gitlab-prod
+
+helm list -A
+~~~
+
+### Verify local runtime access
+~~~bash
+kubectl port-forward -n fastapi-gitlab-dev deployment/gateway 9001:8000
+kubectl port-forward -n fastapi-gitlab-qa deployment/gateway 9002:8000
+kubectl port-forward -n fastapi-gitlab-staging deployment/gateway 9003:8000
+kubectl port-forward -n fastapi-gitlab-prod deployment/gateway 9004:8000
+~~~
+
+In another terminal:
+
+~~~bash
+curl -I http://localhost:9001/docs
+curl -I http://localhost:9002/docs
+curl -I http://localhost:9003/docs
+curl -I http://localhost:9004/docs
+~~~
+
+---

@@ -1,6 +1,15 @@
+# .gitlab-ci.yml - GitLab CI/CD pipeline definition for build, push, and multi-environment Kubernetes deployment
+
+# Important execution context:
+# - all jobs in this pipeline run on the local self-managed GitLab shell runner
+# - commands therefore execute on the runner host itself, not inside GitLab.com
+# - Docker builds happen on the runner
+# - Docker pushes are triggered from the runner
+# - kubectl and Helm commands also run on the runner against the target k3s cluster
+
 # Purpose:
 # - verify that GitLab can create and start a pipeline for this project
-# - run jobs on the local self-managed shell runner
+# - run all jobs on the local self-managed shell runner
 # - build the 3 Docker images for the FastAPI microservices
 # - push those images to Docker Hub
 # - deploy the application to Kubernetes with Helm
@@ -21,10 +30,64 @@ variables:
   KUBE_NAMESPACE_QA: "fastapi-gitlab-qa"
   KUBE_NAMESPACE_STAGING: "fastapi-gitlab-staging"
   KUBE_NAMESPACE_PROD: "fastapi-gitlab-prod"
-
   # Use the short Git commit SHA as the image tag produced by CI.
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
 
+# Hidden reusable Helm deploy job template used by deploy_dev, deploy_qa etc. 
+# Not executed directly; the real deploy jobs below extend it and provide 
+# the env specific release name, namespace, and  display name 
+# (i.e. HELM_RELEASE_NAME, TARGET_NAMESPACE DEPLOY_ENV_NAME).
+# This way we avoid repetition ... 
+.deploy_with_helm:
+  tags:
+    - gitlab
+
+  script:
+    # Prepare kubeconfig for this job.
+    # KUBE_CONFIG is stored in GitLab as a file-type CI/CD variable. During job execution, 
+    # GitLab provides that variable as a temporary file on the runner. 
+    # That temporary file is copied to ~/.kube/config (= the standard kubeconfig location 
+    # used by kubectl + Helm in this job). This keeps the job self-contained and avoids 
+    # relying on any pre-existing kubeconfig on the runner.
+    - echo "=== prepare kubeconfig for kubectl and helm ==="
+    - mkdir -p ~/.kube
+    - cp "$KUBE_CONFIG" ~/.kube/config
+    - chmod 600 ~/.kube/config
+    - export KUBECONFIG=~/.kube/config
+
+    # Create or update the Helm release in the target namespace.
+    # A Helm release is one installed instance of the chart in a specific Kubernetes namespace.
+    # The chart path 'charts/fastapi-gitlab' is identical for all env - whereas the release name 
+    # is defiend env-specific (f.i. 'fastapi-gitlab-dev').
+    # Helm uses the env-specific release name to track what was installed in the environment 
+    # and to manage later updates.   
+    #
+    # 'helm upgrade --install' either creates an helm release, if it doesn't exist yet - or updates 
+    # an already exsiting release.  
+    # --wait   = wait until Kubernetes reports the released resources as ready
+    # --atomic = automatically roll back the release if the upgrade/install fails
+    # --set    = override specific chart values for this one CI run without editing values.yaml manually
+    #            Here, --set injects the exact image repositories and commit-based tag produced earlier in the pipeline.
+    - echo "=== helm deploy ${DEPLOY_ENV_NAME} ==="
+    - >
+      helm upgrade --install "$HELM_RELEASE_NAME" charts/fastapi-gitlab
+      -n "$TARGET_NAMESPACE"
+      --wait
+      --atomic
+      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
+      --set gateway.image.tag="$IMAGE_TAG"
+      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
+      --set users.image.tag="$IMAGE_TAG"
+      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
+      --set orders.image.tag="$IMAGE_TAG"
+
+    # Verify that all 3 Deployments in the target namespace rolled out successfully.
+    - echo "=== verify ${DEPLOY_ENV_NAME} rollout ==="
+    - kubectl rollout status deployment/gateway -n "$TARGET_NAMESPACE"
+    - kubectl rollout status deployment/users -n "$TARGET_NAMESPACE"
+    - kubectl rollout status deployment/orders -n "$TARGET_NAMESPACE"
+
+# Initial smoke check to ensure everything is wired correctly
 smoke_check:
   stage: smoke
 
@@ -67,45 +130,59 @@ smoke_check:
 
     - echo "Smoke check passed on local shell runner."
 
+# Build the 3 service images and tag each one with the current commit SHA.
+# These images become the versioned deployment artifacts used by the later 
+# push and deploy jobs.
 build_images:
   stage: build
   tags:
     - gitlab
 
-  # Build images only on the main branch.
-  # This keeps the pipeline simpler and avoids pushing branch-only test images.
+  # Build images only on the main branch because this job creates deployment artifacts.
+  # Those artifacts are later pushed to Docker Hub and used by the deploy jobs.
+  # Restricting this to main avoids generating lots of extra branch-specific image tags
+  # that are not meant to be part of the normal delivery path.  
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
 
   script:
-    # Build the gateway image and tag it with the current commit SHA.
+    # Build the public gateway image from ./gateway with the current commit SHA.
+    # -t assigns the full image name that will later be pushed to Docker Hub.    
+    # - $IMAGE_TAG is the short Git commit SHA, so this image version can be traced back to a specific pipeline run.    
     - echo "=== build gateway image ==="
     - docker build -t "$DOCKERHUB_USERNAME/fastapi-gitlab-gateway:$IMAGE_TAG" ./gateway
 
-    # Build the users image.
+    # Build the internal users service image from ./users
+    # using the same commit-based tag pattern.
     - echo "=== build users image ==="
     - docker build -t "$DOCKERHUB_USERNAME/fastapi-gitlab-users:$IMAGE_TAG" ./users
 
-    # Build the orders image.
+    # Build the internal orders service image from ./orders
+    # using the same commit-based tag pattern.
     - echo "=== build orders image ==="
     - docker build -t "$DOCKERHUB_USERNAME/fastapi-gitlab-orders:$IMAGE_TAG" ./orders
 
+# Push the previously built service images to Docker Hub.
+# This makes the images pullable for Kubernetes, because the cluster cannot deploy 
+# from the runner's local Docker cache.
 push_images:
   stage: push
   tags:
     - gitlab
 
-  # Push images only on the main branch.
+  # Push images only on the main branch because these pushed tags are meant to feed the 
+  # normal deployment path. Restricting this to main avoids filling Docker Hub with 
+  # branch-only tags that are not intended for regular environment deployment.
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
 
   script:
     # Authenticate to Docker Hub.
-    # DOCKERHUB_TOKEN is used as the password via stdin, which is safer than putting it on the command line.
+    # The token DOCKERHUB_TOKEN is used as password and passed via stdin instead of directly on the command line.
     - echo "=== docker hub login ==="
     - echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
 
-    # Push the 3 previously built images.
+    # Push the 3 previously built service images: gateway, users + orders 
     - echo "=== push gateway image ==="
     - docker push "$DOCKERHUB_USERNAME/fastapi-gitlab-gateway:$IMAGE_TAG"
 
@@ -115,87 +192,48 @@ push_images:
     - echo "=== push orders image ==="
     - docker push "$DOCKERHUB_USERNAME/fastapi-gitlab-orders:$IMAGE_TAG"
 
+# Deploy the current pipeline-built image version into the dev namespace with Helm.
+# This job extends the shared Helm deploy template and only provides the dev-specific values.
 deploy_dev:
-  stage: deploy_dev
-  tags:
-    - gitlab
+  stage: deploy_dev 
+  extends: .deploy_with_helm
 
-  # Automatically deploy dev from main.
+  variables:
+    HELM_RELEASE_NAME: "fastapi-gitlab-dev"
+    TARGET_NAMESPACE: "fastapi-gitlab-dev"
+    DEPLOY_ENV_NAME: "dev"
+
+  # Automatically deploy dev from the main branch.
+  # Dev is the first Kubernetes target in the delivery path and updates without manual approval.  
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
 
   environment:
     name: dev
 
-  script:
-    # Recreate kubeconfig from the GitLab File variable.
-    # KUBE_CONFIG is a file-type CI/CD variable, so its value is the path to a temporary file.
-    # Copying it into ~/.kube/config gives kubectl and Helm their normal default config location.
-    - echo "=== prepare kubeconfig for kubectl and helm ==="
-    - mkdir -p ~/.kube
-    - cp "$KUBE_CONFIG" ~/.kube/config
-    - chmod 600 ~/.kube/config
-    - export KUBECONFIG=~/.kube/config
-
-    # Deploy or update the Helm release in the dev namespace.
-    # --install = create the release if it does not exist yet
-    # --set     = override chart values for this CI run without editing values.yaml
-    - echo "=== helm deploy dev ==="
-    - >
-      helm upgrade --install fastapi-gitlab-dev charts/fastapi-gitlab
-      -n "$KUBE_NAMESPACE_DEV"
-      --wait
-      --atomic
-      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
-      --set gateway.image.tag="$IMAGE_TAG"
-      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
-      --set users.image.tag="$IMAGE_TAG"
-      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
-      --set orders.image.tag="$IMAGE_TAG"
-
-    # Verify that all 3 deployments rolled out successfully.
-    - echo "=== verify dev rollout ==="
-    - kubectl rollout status deployment/gateway -n "$KUBE_NAMESPACE_DEV"
-    - kubectl rollout status deployment/users -n "$KUBE_NAMESPACE_DEV"
-    - kubectl rollout status deployment/orders -n "$KUBE_NAMESPACE_DEV"
-
+# Deploy the same pipeline-built image version into the qa namespace with Helm.
+# This job extends the shared Helm deploy template and only provides the qa-specific values.
+# The job also reuses the already pushed images and promotes the same artifact into the next environment.
 deploy_qa:
   stage: deploy_qa
-  tags:
-    - gitlab
+  extends: .deploy_with_helm
 
-  # Automatically deploy QA from main.
+  variables:
+    HELM_RELEASE_NAME: "fastapi-gitlab-qa"
+    TARGET_NAMESPACE: "fastapi-gitlab-qa"
+    DEPLOY_ENV_NAME: "qa"
+
+  # Deploy QA automatically from the main branch.
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
 
   environment:
     name: qa
 
-  script:
-    - echo "=== prepare kubeconfig for kubectl and helm ==="
-    - mkdir -p ~/.kube
-    - cp "$KUBE_CONFIG" ~/.kube/config
-    - chmod 600 ~/.kube/config
-    - export KUBECONFIG=~/.kube/config
 
-    - echo "=== helm deploy qa ==="
-    - >
-      helm upgrade --install fastapi-gitlab-qa charts/fastapi-gitlab
-      -n "$KUBE_NAMESPACE_QA"
-      --wait
-      --atomic
-      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
-      --set gateway.image.tag="$IMAGE_TAG"
-      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
-      --set users.image.tag="$IMAGE_TAG"
-      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
-      --set orders.image.tag="$IMAGE_TAG"
 
-    - echo "=== verify qa rollout ==="
-    - kubectl rollout status deployment/gateway -n "$KUBE_NAMESPACE_QA"
-    - kubectl rollout status deployment/users -n "$KUBE_NAMESPACE_QA"
-    - kubectl rollout status deployment/orders -n "$KUBE_NAMESPACE_QA"
-
+# Deploy the same pipeline-built image version into the staging namespace with Helm.
+# This promotes the already pushed images into the next environment without rebuilding them.
 deploy_staging:
   stage: deploy_staging
   tags:
@@ -208,31 +246,10 @@ deploy_staging:
   environment:
     name: staging
 
-  script:
-    - echo "=== prepare kubeconfig for kubectl and helm ==="
-    - mkdir -p ~/.kube
-    - cp "$KUBE_CONFIG" ~/.kube/config
-    - chmod 600 ~/.kube/config
-    - export KUBECONFIG=~/.kube/config
 
-    - echo "=== helm deploy staging ==="
-    - >
-      helm upgrade --install fastapi-gitlab-staging charts/fastapi-gitlab
-      -n "$KUBE_NAMESPACE_STAGING"
-      --wait
-      --atomic
-      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
-      --set gateway.image.tag="$IMAGE_TAG"
-      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
-      --set users.image.tag="$IMAGE_TAG"
-      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
-      --set orders.image.tag="$IMAGE_TAG"
 
-    - echo "=== verify staging rollout ==="
-    - kubectl rollout status deployment/gateway -n "$KUBE_NAMESPACE_STAGING"
-    - kubectl rollout status deployment/users -n "$KUBE_NAMESPACE_STAGING"
-    - kubectl rollout status deployment/orders -n "$KUBE_NAMESPACE_STAGING"
-
+# Deploy the same pipeline-built image version into the prod namespace with Helm.
+# This promotes the already pushed images into the production environment without rebuilding them.
 deploy_prod:
   stage: deploy_prod
   tags:
@@ -245,28 +262,3 @@ deploy_prod:
 
   environment:
     name: prod
-
-  script:
-    - echo "=== prepare kubeconfig for kubectl and helm ==="
-    - mkdir -p ~/.kube
-    - cp "$KUBE_CONFIG" ~/.kube/config
-    - chmod 600 ~/.kube/config
-    - export KUBECONFIG=~/.kube/config
-
-    - echo "=== helm deploy prod ==="
-    - >
-      helm upgrade --install fastapi-gitlab-prod charts/fastapi-gitlab
-      -n "$KUBE_NAMESPACE_PROD"
-      --wait
-      --atomic
-      --set gateway.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-gateway"
-      --set gateway.image.tag="$IMAGE_TAG"
-      --set users.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-users"
-      --set users.image.tag="$IMAGE_TAG"
-      --set orders.image.repository="$DOCKERHUB_USERNAME/fastapi-gitlab-orders"
-      --set orders.image.tag="$IMAGE_TAG"
-
-    - echo "=== verify prod rollout ==="
-    - kubectl rollout status deployment/gateway -n "$KUBE_NAMESPACE_PROD"
-    - kubectl rollout status deployment/users -n "$KUBE_NAMESPACE_PROD"
-    - kubectl rollout status deployment/orders -n "$KUBE_NAMESPACE_PROD"

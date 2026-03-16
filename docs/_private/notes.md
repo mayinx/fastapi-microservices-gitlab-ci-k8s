@@ -63,5 +63,12 @@ Result: We have a clean baseline:
 ### Create gitlab ci 
 
 
+ 
+git commit -m "Package working manifests as a minimal Helm chart and deploy QA release"
 
-git commit -m "Deploy base manifests to dev and add missing internal services"
+
+
+
+
+
+git commit -m "Add commented GitLab CI pipeline for DockerHub builds and Helm-based multi-env deploys"
