@@ -230,14 +230,17 @@ deploy_qa:
   environment:
     name: qa
 
-
-
 # Deploy the same pipeline-built image version into the staging namespace with Helm.
-# This promotes the already pushed images into the next environment without rebuilding them.
+# This job extends the shared Helm deploy template and only provides the staging-specific values.
+# The job also promotes the already pushed images into the next environment without rebuilding them.
 deploy_staging:
   stage: deploy_staging
-  tags:
-    - gitlab
+  extends: .deploy_with_helm
+
+  variables:
+    HELM_RELEASE_NAME: "fastapi-gitlab-staging"
+    TARGET_NAMESPACE: "fastapi-gitlab-staging"
+    DEPLOY_ENV_NAME: "staging"
 
   # Automatically deploy staging from main.
   rules:
@@ -246,14 +249,16 @@ deploy_staging:
   environment:
     name: staging
 
-
-
 # Deploy the same pipeline-built image version into the prod namespace with Helm.
-# This promotes the already pushed images into the production environment without rebuilding them.
+# This job extends the shared Helm deploy template and only provides the prod-specific values.
 deploy_prod:
   stage: deploy_prod
-  tags:
-    - gitlab
+  extends: .deploy_with_helm
+
+  variables:
+    HELM_RELEASE_NAME: "fastapi-gitlab-prod"
+    TARGET_NAMESPACE: "fastapi-gitlab-prod"
+    DEPLOY_ENV_NAME: "prod"
 
   # Production deployment is manual and only available on main.
   rules:
