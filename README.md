@@ -5,6 +5,10 @@
 
 DevOps project based on an upstream FastAPI microservices application - demonstrating a complete **GitLab-centered delivery path** from **local Docker Compose validation** to **Kubernetes deployment automation** on a GitLab-driven **local single-node k3s cluster**, using Docker Hub, Kompose, and Helm.
 
+> **Repository note:** The canonical development flow and CI/CD pipeline for this project are implemented in **GitLab** and executed on a **local self-managed GitLab shell runner**.  
+> **Primary project / pipeline host:** https://gitlab.com/mayinx/fastapi-microservices-gitlab-ci-k-8-s/  
+> **Public mirror note:** This project is also mirrored on GitHub for portfolio visibility and documentation showcase: https://github.com/mayinx/fastapi-microservices-gitlab-ci-k8s 
+
 ---
 
 ## 🎯 What this project demonstrates
