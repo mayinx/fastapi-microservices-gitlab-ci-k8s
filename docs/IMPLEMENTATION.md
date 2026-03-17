@@ -2175,7 +2175,10 @@ $ tree -a -I '.git' -L 3
 │   │   ├── [2026-03-11]-FastAPI-Swagger-UI_8001_compose.png
 │   │   ├── [2026-03-11]-GitLab-CI-Successful-Smoke-Test-Pipeline.png
 │   │   ├── [2026-03-13]-GitLab-CI-Successful-Pipeline-01.png
-│   │   └── [2026-03-13]-GitLab-CI-Successful-Pipeline-02.png
+│   │   ├── [2026-03-13]-GitLab-CI-Successful-Pipeline-02.png
+│   │   ├── [2026-03-16]-DockerHub_Example-Repo-Gateway.png
+│   │   ├── [2026-03-16]-DockerHub_Repolist-Dashboard.png
+│   │   └── [2026-03-16]-FastAPI-Swagger-UI_9001_k8s.png
 │   ├── IMPLEMENTATION.md
 │   └── RUNBOOK.md
 ├── docs.png

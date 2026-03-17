@@ -1,9 +1,9 @@
 
-# 🚀 FastAPI Microservices on k3s with GitLab CI, Docker Hub, Kompose, and Helm
+# 🦊 FastAPI Microservices CI/CD Pipeline with GitLab, Docker Hub, Helm, and k3s
 
-### Local shell-runner CI/CD • Namespace-based environments (`dev` / `qa` / `staging` / `prod`) • Helm packaging • Commit-tagged Docker images • Manual production promotion
+### GitLab-driven local shell-runner CI/CD • DockerHub image publication • Namespace-based environments (`dev` / `qa` / `staging` / `prod`) • Helm packaging • Commit-tagged Docker images • Manual production deployment
 
-DevOps project based on an upstream FastAPI microservices application: The project demonstrates the **full DevOps delivery path** from **local Docker Compose validation** to **Kubernetes deployment automation** with **GitLab CI**, **Docker Hub**, **Kompose**, **Helm**, and a **local single-node k3s cluster**.
+DevOps project based on an upstream FastAPI microservices application - demonstrating a complete **GitLab-centered delivery path** from **local Docker Compose validation** to **Kubernetes deployment automation** on a GitLab-driven **local single-node k3s cluster**, using Docker Hub, Kompose, and Helm.
 
 ---
 
@@ -11,14 +11,14 @@ DevOps project based on an upstream FastAPI microservices application: The proje
 
 ✅ Local runtime validation of an upstream FastAPI microservices app with Docker Compose  
 ✅ GitLab CI execution on a local self-managed shell runner  
+✅ Docker image publication to a user-owned Docker Hub namespace  
 ✅ Kubernetes manifest generation from `docker-compose.yml` with Kompose  
 ✅ Manual correction of generated manifests for real Kubernetes runtime compatibility  
-✅ Docker image publication to a user-owned Docker Hub namespace  
 ✅ Helm chart creation from a validated Kubernetes manifest snapshot  
 ✅ Helm-based installation and validation in `qa`  
 ✅ Helm parameterization for CI-driven image injection  
 ✅ Automated GitLab CI deployment to `dev`, `qa`, and `staging`  
-✅ Manual production deployment on `main`
+✅ Manual production deployment from `main`
 
 ---
 
@@ -57,16 +57,16 @@ DevOps project based on an upstream FastAPI microservices application: The proje
               |
               | helm upgrade --install
               v
-+--------------------------- local k3s cluster ----------------------------+
-| Namespaces:                                                             |
-|   fastapi-gitlab-dev                                                    |
-|   fastapi-gitlab-qa                                                     |
-|   fastapi-gitlab-staging                                                |
-|   fastapi-gitlab-prod                                                   |
-|                                                                         |
-|  gateway Service  --->  gateway Pod  --->  users Service  ---> users Pod|
-|                                 \----->  orders Service ---> orders Pod |
-+-------------------------------------------------------------------------+
++--------------------------- local k3s cluster -----------------------------+
+| Namespaces:                                                               |
+|   fastapi-gitlab-dev                                                      |
+|   fastapi-gitlab-qa                                                       |
+|   fastapi-gitlab-staging                                                  |
+|   fastapi-gitlab-prod                                                     |
+|                                                                           |
+|  gateway Service  --->  gateway Pod  --->  users Service  ---> users Pod  |
+|                                   \----->  orders Service ---> orders Pod |
++---------------------------------------------------------------------------+
 ~~~
 
 Notes:
@@ -152,6 +152,8 @@ It communicates with `users` and `orders` over internal Kubernetes Services insi
 │   │   ├── [2026-03-11]-GitLab-CI-Successful-Smoke-Test-Pipeline.png
 │   │   ├── [2026-03-13]-GitLab-CI-Successful-Pipeline-01.png
 │   │   ├── [2026-03-13]-GitLab-CI-Successful-Pipeline-02.png
+│   │   ├── [2026-03-16]-DockerHub_Example-Repo-Gateway.png
+│   │   ├── [2026-03-16]-DockerHub_Repolist-Dashboard.png
 │   │   └── [2026-03-16]-FastAPI-Swagger-UI_9001_k8s.png
 │   ├── IMPLEMENTATION.md              # Full build diary, decisions, fixes, and validation evidence
 │   └── RUNBOOK.md                     # Shorter "happy-path" rerun guide

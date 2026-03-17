@@ -72,3 +72,8 @@ git commit -m "Package working manifests as a minimal Helm chart and deploy QA r
 
 
 git commit -m "Add commented GitLab CI pipeline for DockerHub builds and Helm-based multi-env deploys"
+
+
+
+
+docs(readme): align project overview with final ci-cd helm and k8s architecture
